@@ -1728,6 +1728,14 @@ Consequences, each one tested:
   publish the email with it. Only the matched pattern is reported, never the text around
   it, and one alert per classifier: a limit answers the same way for every conversation
   of the run, and one alert per unclassified email would bury the single fact behind it.
+  The notice only covers the failures it recognizes, so a streak pages whatever its cause
+  (STU-2166): once three distinct conversations have failed back to back with no success
+  between, one alert names the last failure's tag and scrubbed detail, and only a success
+  re-arms it. Measured on a production deployment: a Studio build that did not expand the
+  agent's `timeout_ms` failed every classification in 0.3 s for eight days, no notice
+  matched, and nobody was told. Distinct conversations, because one wedged message failing
+  on every poll is `set_aside`'s case; a streak of provider notices stays the notice's
+  alert alone.
   Under `anthropic` (STU-1013) the same failure takes another shape, and it had to be
   measured rather than guessed: there is no CLI to answer in prose, the API refuses, and
   the engine writes the error on the *agent run*. Measured with an invalid key:
