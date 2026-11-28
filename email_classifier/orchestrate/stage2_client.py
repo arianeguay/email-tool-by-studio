@@ -32,6 +32,12 @@ _STAGE_NAME = "classify"
 # `defaults.model`; the bake-off sets it per arm (STU-1045).
 _MODEL_ENV = "CLASSIFY_MODEL"
 _DEFAULT_TIMEOUT = 180
+# Distinct conversations failing back to back, no success between, before any failure
+# pages (STU-2166). Distinct, because a single wedged message failing on every poll is
+# `set_aside`'s case and not an outage; three, because the provider notice covers only
+# the failures it recognizes, and a Studio that could not run the agent at all failed
+# every conversation for eight days without one.
+_FAILURE_STREAK_ALERT = 3
 
 # Stage-2 diagnostics. Quiet by default (the orchestrator/CLI configures handlers);
 # run_email.py wires this to stderr, and -v raises it to DEBUG.
@@ -501,6 +507,7 @@ class StudioCliClassifier:
         # the classifier and not to the process: a run builds its own, so a limit still
         # standing at the next run announces itself again — that run's silence is new.
         self._provider_alerted = False
+        self._failing_threads: set[str] = set()
 
     def _failure(
         self, tag: str, detail: str | None, *, scanned: str, thread_id: str,
@@ -538,6 +545,25 @@ class StudioCliClassifier:
         return Stage2Result(error=PROVIDER_UNAVAILABLE, error_detail=notice, spend=spend)
 
     def classify(self, email: EmailInput, thread_history: str = "") -> Stage2Result:
+        result = self._classify(email, thread_history)
+        if result.ok:
+            self._failing_threads.clear()
+            return result
+        self._failing_threads.add(email.thread_id)
+        # Equality, so a streak pages once and only a success re-arms it. A provider
+        # notice has already paged with a sharper message of its own.
+        if (self.alert_on_provider_failure
+                and len(self._failing_threads) == _FAILURE_STREAK_ALERT
+                and result.error != PROVIDER_UNAVAILABLE):
+            alerts.notify(
+                f"email-classifier: stage 2 failed on the last {_FAILURE_STREAK_ALERT} "
+                "conversations it was handed, none classified since. Escalated mail is "
+                f"being left unclassified. Last failure: {result.error}"
+                + (f" | {result.error_detail}" if result.error_detail else "")
+            )
+        return result
+
+    def _classify(self, email: EmailInput, thread_history: str) -> Stage2Result:
         # Capture the temp-file name BEFORE writing, and clean up in a single outer
         # finally, so the file is always removed even if anything below raises. A
         # serialization failure is a correctness bug (EmailInput is fully typed), so we

@@ -884,3 +884,95 @@ def test_a_run_still_pages_when_the_provider_refuses(monkeypatch):
     _patch_run(monkeypatch, _FakeCompleted(1, "you have hit your session limit", ""))
     assert StudioCliClassifier(taxonomy=TAXONOMY).classify(_email()).error == "provider_unavailable"
     assert len(sent) == 1
+
+
+# --- every classification failing, whatever the cause (STU-2166) ---------------------
+
+
+def _agent_error_record(email, error="Agent timed out after ${CLASSIFY_TIMEOUT_MS:-180000}ms"):
+    """A child that could not run the agent at all: no provider notice to recognize."""
+    record = _run_record(email, stage_error="agent run failed")
+    record["stages"][0]["tasks"] = [{"task_name": "classify", "agent_runs": [
+        {"agent_name": "classifier", "attempt": 1, "status": "failed", "error": error},
+    ]}]
+    return record
+
+
+def _ok_payload(thread_id="t1"):
+    return {"id": "r1", "stages": [
+        {"stage_name": "classify", "status": "success", "output": _valid_output(thread_id)}]}
+
+
+def test_a_streak_of_failures_pages_once_naming_the_failure(monkeypatch, alert_calls):
+    email = _parent_email()
+    _patch_run(monkeypatch, _FakeCompleted(1, json.dumps(_agent_error_record(email))))
+    classifier = StudioCliClassifier(taxonomy=TAXONOMY)
+
+    for thread in ("t1", "t2"):
+        assert classifier.classify(replace(email, thread_id=thread)).error == "studio_run_failed"
+    assert alert_calls == []
+
+    for thread in ("t3", "t4", "t5", "t6"):
+        classifier.classify(replace(email, thread_id=thread))
+
+    assert len(alert_calls) == 1
+    assert "studio_run_failed" in alert_calls[0]
+    assert "Agent timed out after ${CLASSIFY_TIMEOUT_MS:-180000}ms" in alert_calls[0]
+    _assert_no_mail(alert_calls[0], email)
+
+
+def test_one_wedged_conversation_failing_again_is_not_a_streak(monkeypatch, alert_calls):
+    """A single message that keeps failing is `set_aside`'s case, not an outage."""
+    email = _parent_email()
+    _patch_run(monkeypatch, _FakeCompleted(1, json.dumps(_agent_error_record(email))))
+    classifier = StudioCliClassifier(taxonomy=TAXONOMY)
+
+    for _ in range(5):
+        classifier.classify(email)
+
+    assert alert_calls == []
+
+
+def test_a_success_ends_the_streak_and_rearms_it(monkeypatch, alert_calls):
+    email = _parent_email()
+    failed = _FakeCompleted(1, json.dumps(_agent_error_record(email)))
+    outcomes = iter([failed, failed, _FakeCompleted(0, json.dumps(_ok_payload())),
+                     failed, failed, _FakeCompleted(0, json.dumps(_ok_payload())),
+                     failed, failed, failed, failed, _FakeCompleted(0, json.dumps(_ok_payload())),
+                     failed, failed, failed])
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: next(outcomes))
+    classifier = StudioCliClassifier(taxonomy=TAXONOMY)
+
+    for i in range(6):
+        classifier.classify(replace(email, thread_id=f"t{i}"))
+    assert alert_calls == []
+
+    for i in range(5):
+        classifier.classify(replace(email, thread_id=f"u{i}"))
+    assert len(alert_calls) == 1
+
+    for i in range(3):
+        classifier.classify(replace(email, thread_id=f"v{i}"))
+    assert len(alert_calls) == 2
+
+
+def test_a_provider_notice_streak_pages_only_as_the_provider(monkeypatch, alert_calls):
+    _patch_run(monkeypatch, _FakeCompleted(0, json.dumps(_limit_record(_parent_email()))))
+    classifier = StudioCliClassifier(taxonomy=TAXONOMY)
+
+    for thread in ("t1", "t2", "t3", "t4"):
+        assert classifier.classify(_email(thread)).error == "provider_unavailable"
+
+    assert len(alert_calls) == 1
+    assert _LIMIT_NOTICE in alert_calls[0]
+
+
+def test_a_harness_arm_does_not_page_on_a_failure_streak(monkeypatch, alert_calls):
+    email = _parent_email()
+    _patch_run(monkeypatch, _FakeCompleted(1, json.dumps(_agent_error_record(email))))
+    classifier = StudioCliClassifier(taxonomy=TAXONOMY, alert_on_provider_failure=False)
+
+    for thread in ("t1", "t2", "t3"):
+        classifier.classify(replace(email, thread_id=thread))
+
+    assert alert_calls == []
