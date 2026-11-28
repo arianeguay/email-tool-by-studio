@@ -433,6 +433,7 @@ def test_a_grant_already_gone_at_startup_alerts_and_exits(monkeypatch):
     """A reboot that cannot sign in is the same outage as one that dies later,
     and the process never reaches a request to report it from."""
     alerted = []
+    monkeypatch.setattr(webhook_server, "studio_too_old", lambda: None)
     monkeypatch.setattr(webhook_server.alerts, "notify", alerted.append)
     monkeypatch.setattr(
         webhook_server, "create_app",

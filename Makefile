@@ -47,7 +47,7 @@ ifneq ($(shell test -e .env -o -L .env && test ! -r .env && echo unreadable),)
 $(warning .env is present and this account cannot read it, so every key it sets arrives unset. Run the target under the account that owns it; `make check-webhook` names that file and that account.)
 endif
 
-.PHONY: require-run-id audit-gate audit-file audit-skip run run-batch run-fetch mailbox-full mailbox-poll redraft commitments commitment-settle fetch fetch-outlook fetch-seeded apply-plan apply undo eval-fixtures eval-seed eval-threads eval-threads-seed eval-seeded eval-parity eval-spans eval-spans-seed eval-claims eval-claims-seed eval-ab qa-bakeoff qa-gate qa-gate-check qa-erosion qa-coverage qa-coverage-gate qa-coverage-gate-check qa-live-sources classify-bakeoff draft-bakeoff pilot-gate correction-rules voice-counts memory-harvest memory-harvest-approve seed seed-threads seed-reply deliver deliver-threads deliver-compare export-review unseed unseed-force serve-webhook renew-watch renew-graph renew-graph-recreate check-webhook check-unverdicted install-webhook-service pull-webhook pull-webhook-here deploy-webhook prune prune-apply recent-mail outlook-consent gmail-consent gmail-sent-consent promote test test-venv test-ner clean reset-state hooks
+.PHONY: require-run-id audit-gate studio-gate audit-file audit-skip run run-batch run-fetch mailbox-full mailbox-poll redraft commitments commitment-settle fetch fetch-outlook fetch-seeded apply-plan apply undo eval-fixtures eval-seed eval-threads eval-threads-seed eval-seeded eval-parity eval-spans eval-spans-seed eval-claims eval-claims-seed eval-ab qa-bakeoff qa-gate qa-gate-check qa-erosion qa-coverage qa-coverage-gate qa-coverage-gate-check qa-live-sources classify-bakeoff draft-bakeoff pilot-gate correction-rules voice-counts memory-harvest memory-harvest-approve seed seed-threads seed-reply deliver deliver-threads deliver-compare export-review unseed unseed-force serve-webhook renew-watch renew-graph renew-graph-recreate check-webhook check-unverdicted install-webhook-service pull-webhook pull-webhook-here deploy-webhook prune prune-apply recent-mail outlook-consent gmail-consent gmail-sent-consent promote test test-venv test-ner clean reset-state hooks
 
 DUMP     ?= dumps/gmail-dump.json
 OUTLOOK_DUMP ?= dumps/outlook-dump.json
@@ -180,13 +180,18 @@ audit-skip:          ## Mark a throwaway run as not worth auditing (RUN_ID=, REA
 run: audit-gate      ## End-to-end run on a frozen dump
 	$(WITH_DETECTOR) $(PYTHON) run_email.py --dump $(DUMP) $(LIVE_PROVIDER_FLAG) -v
 
-run-batch: audit-gate ## Same run, orchestrated by Studio — LLM fan-out over the grey zone (STU-843)
+# Every target that spawns `studio run` checks it first: an old Studio rejects the
+# pipelines at load, once the mailbox is fetched and a run id is open (STU-2167).
+studio-gate:
+	@$(PYTHON) -c 'import sys; from email_classifier.orchestrate.stage2_client import studio_too_old; e = studio_too_old(); sys.exit(e and f"[ERROR] {e}")'
+
+run-batch: audit-gate studio-gate ## Same run, orchestrated by Studio — LLM fan-out over the grey zone (STU-843)
 	@mkdir -p $(dir $(BATCH_INPUT))
 	@printf 'corpus: %s\nprovider: %s\n' '$(DUMP)' '$(LIVE_PROVIDER)' > $(BATCH_INPUT)
 	$(WITH_DETECTOR) studio run classify-batch --input-file $(BATCH_INPUT) $(LIVE_PROVIDER_FLAG)
 	@$(PYTHON) scripts/show_report.py
 
-mailbox-full: audit-gate ## Fetch -> classify -> apply under one Studio run id (APPLY=true to mutate) (STU-846)
+mailbox-full: audit-gate studio-gate ## Fetch -> classify -> apply under one Studio run id (APPLY=true to mutate) (STU-846)
 	@mkdir -p $(dir $(MAILBOX_INPUT))
 	@printf 'query: "%s"\nmax_results: %s\nprovider: %s\napply: %s\n' \
 		'$(QUERY)' '$(MAX)' '$(LIVE_PROVIDER)' '$(APPLY)' > $(MAILBOX_INPUT)
@@ -197,7 +202,7 @@ mailbox-full: audit-gate ## Fetch -> classify -> apply under one Studio run id (
 mailbox-poll: audit-file ## Scheduled mailbox-full with APPLY=true; files the previous polls first (cron)
 	$(MAKE) mailbox-full APPLY=true EMAIL_CLASSIFIER_TRIGGER=schedule
 
-redraft:             ## Delete the draft on one conversation and write a fresh one (LINK=<outlook link>)
+redraft: studio-gate ## Delete the draft on one conversation and write a fresh one (LINK=<outlook link>)
 	@test -n "$(LINK)" || { echo "[ERROR] pass LINK=<outlook web link to the conversation>"; exit 1; }
 	$(PYTHON) scripts/redraft.py "$(LINK)" --out $(REDRAFT_INPUT) $(LIVE_PROVIDER_FLAG)
 	$(WITH_DETECTOR) studio run email-draft --input-file $(REDRAFT_INPUT) $(LIVE_PROVIDER_FLAG)

@@ -10,10 +10,60 @@ pytest.importorskip("flask")
 pytest.importorskip("waitress")
 
 from email_classifier.fetch.grant import GrantLost
+from email_classifier.orchestrate import stage2_client
 from email_classifier.webhook import server as webhook_server
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 MAKEFILE = REPO_ROOT / "Makefile"
+
+
+@pytest.fixture(autouse=True)
+def studio_at_the_minimum(monkeypatch):
+    """`main()` probes `studio --version` first; CI has no Studio to answer it."""
+    monkeypatch.setattr(webhook_server, "studio_too_old", lambda: None)
+
+
+def _studio_answers(monkeypatch, stdout):
+    import subprocess
+
+    def fake_run(cmd, **kwargs):
+        assert cmd == ["studio", "--version"], cmd
+        return subprocess.CompletedProcess(cmd, 0, stdout, "")
+
+    monkeypatch.setattr(webhook_server, "studio_too_old", stage2_client.studio_too_old)
+    monkeypatch.setattr(subprocess, "run", fake_run)
+
+
+def test_a_studio_older_than_the_kernel_requires_alerts_and_exits(monkeypatch):
+    """0.30 rejects the pipelines at load: serving would classify nothing (STU-2167)."""
+    _studio_answers(monkeypatch, "0.30.0\n")
+    alerted = []
+    monkeypatch.setattr(webhook_server.alerts, "notify", alerted.append)
+    monkeypatch.setattr(webhook_server, "create_app", lambda: pytest.fail("must not start"))
+
+    assert webhook_server.main() == 1
+    assert "cannot start" in alerted[0]
+    assert "0.30.0" in alerted[0] and "0.31.0" in alerted[0]
+
+
+def test_a_studio_at_the_minimum_starts(monkeypatch):
+    import waitress
+
+    _studio_answers(monkeypatch, "0.31.0\n")
+    served = {}
+    monkeypatch.setattr(webhook_server.alerts, "notify", lambda m: pytest.fail(m))
+    monkeypatch.setattr(webhook_server, "create_app", lambda: "the-app")
+    monkeypatch.setattr(waitress, "serve", lambda app, **kw: served.update(app=app))
+
+    assert webhook_server.main() == 0
+    assert served == {"app": "the-app"}
+
+
+def test_every_target_that_spawns_studio_checks_its_version_first():
+    targets = re.findall(r"^([a-z-]+):([^\n#]*)##.*\n((?:\t.*\n)+)", MAKEFILE.read_text(), re.M)
+    spawning = {name: deps for name, deps, recipe in targets if "studio run" in recipe}
+    assert spawning
+    assert all("studio-gate" in deps.split() for deps in spawning.values()), spawning
 
 
 def test_main_serves_through_waitress(monkeypatch):

@@ -13,6 +13,7 @@ from email_classifier.orchestrate.stage2_client import (
     PROVIDER_UNAVAILABLE,
     StudioCliClassifier,
     preflight_anonymize_scope,
+    studio_too_old,
 )
 from tests.conftest import pin_gliner
 
@@ -494,6 +495,22 @@ def test_preflight_rejects_a_studio_that_cannot_be_launched(monkeypatch):
     monkeypatch.setattr(subprocess, "run", fake_run)
     pin_gliner(monkeypatch)
     assert "cannot read" in preflight_anonymize_scope(["body_snippet"])
+
+
+def test_a_studio_below_the_kernel_minimum_is_named_with_it(monkeypatch):
+    _patch_version(monkeypatch, _FakeCompleted(0, "studio 0.30.0\n"))
+    error = studio_too_old()
+    assert "0.30.0" in error and "0.31.0" in error
+
+
+def test_a_studio_at_the_kernel_minimum_passes(monkeypatch):
+    _patch_version(monkeypatch, _FakeCompleted(0, "0.31.0\n"))
+    assert studio_too_old() is None
+
+
+def test_an_unreadable_studio_version_counts_as_too_old(monkeypatch):
+    _patch_version(monkeypatch, _FakeCompleted(1, "", "boom"))
+    assert "0.31.0" in studio_too_old()
 
 
 def test_preflight_rejects_a_scope_with_no_name_detector_installed(monkeypatch):

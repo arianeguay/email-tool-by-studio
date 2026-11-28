@@ -57,6 +57,12 @@ _MIN_SCOPE_VERSION = (0, 16, 0)
 # through a cwd the spawn never sets (STU-863, STU-1115).
 _MIN_SEALED_PROMPT_VERSION = (0, 17, 1)
 
+# The oldest Studio this tree runs on, in one place: raise it with any change that needs
+# a newer one. 0.31.0 resolves `${VAR}` in a pipeline's `concurrency` and `timeout_ms`
+# (studio-foundation/studio#382, STU-2150); 0.30 rejects those pipelines at load, so a
+# kernel ahead of its Studio fails every classification (STU-2167).
+MIN_STUDIO_VERSION = (0, 31, 0)
+
 
 def _tail(text: str | None) -> str:
     """Last _TAIL chars of captured output, single-lined, for log lines."""
@@ -300,6 +306,23 @@ def _installed_version(cwd: Path | None = None) -> tuple[int, int, int] | None:
         return None
     match = re.search(r"(\d+)\.(\d+)\.(\d+)", proc.stdout)
     return (int(match[1]), int(match[2]), int(match[3])) if match else None
+
+
+def studio_too_old(*, cwd: Path | None = None) -> str | None:
+    """None when the installed Studio can run this tree, else why not, both versions named.
+
+    An unreadable version refuses too: every stage this kernel runs goes through Studio.
+    """
+    minimum = ".".join(str(n) for n in MIN_STUDIO_VERSION)
+    version = _installed_version(cwd)
+    if version is None:
+        return f"`studio --version` is unreadable; this kernel needs studio >= {minimum}"
+    if version < MIN_STUDIO_VERSION:
+        return (
+            f"studio {'.'.join(str(n) for n in version)} is older than the {minimum} "
+            "this kernel requires. Upgrade Studio, or roll the kernel back."
+        )
+    return None
 
 
 def preflight_anonymize_scope(
