@@ -173,6 +173,15 @@ def test_the_contract_leaves_room_for_a_search_before_the_draft():
     assert "required_tools" not in tool_calls
 
 
+def test_a_draft_still_searching_for_a_missing_fact_fits_under_the_cap():
+    # Studio fails a stage whose successful calls exceed `maximum`. The longest
+    # measured drafting attempt made 28, and it was a valid draft with
+    # placeholders: the cap dropped it on every retry (STU-2165).
+    maximum = _studio("contracts/email-draft.contract.yaml")["tool_calls"]["maximum"]
+
+    assert 28 <= maximum
+
+
 def test_a_source_file_listing_no_page_is_refused(tmp_path):
     empty = tmp_path / "web_sources.yaml"
     empty.write_text("pages: []\n", encoding="utf-8")

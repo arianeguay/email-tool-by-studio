@@ -26,5 +26,10 @@ schema:
 # searches (STU-871, STU-872) and the memory reads and writes around them
 # (STU-873). minimum/maximum count every tool alike, and a draft grounded entirely
 # in the skill calls none of them, so there is no floor.
+#
+# The ceiling is measured, not guessed (STU-2165): over 32 drafting attempts on a
+# production deployment the most was 28, then 18 and 17, and all four over the old
+# 16 were otherwise valid drafts still searching for a missing fact. 16 dropped
+# exactly the drafts that carry a placeholder; 40 keeps them and still stops a loop.
 tool_calls:
-  maximum: 16
+  maximum: 40
