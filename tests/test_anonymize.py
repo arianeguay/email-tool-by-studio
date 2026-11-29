@@ -128,6 +128,23 @@ def test_an_elided_team_names_nobody(monkeypatch):
     assert anonymize.person_spans("Merci à D'Amour") == [(8, 15)]
 
 
+class _ClaimsTheWords:
+    """A detector that claims `human` and `client` in any case, as GLiNER did (STU-2178)."""
+
+    def predict_entities(self, text, labels, threshold):
+        return [
+            {"start": m.start(), "end": m.end(), "text": m[0]}
+            for m in re.finditer(r"(?i)\b(?:human|clients?)\b", text)
+        ]
+
+
+def test_human_and_client_name_nobody(monkeypatch):
+    monkeypatch.setattr(anonymize, "_model", _ClaimsTheWords)
+    assert anonymize.person_spans("Le client a écrit, puis un human a répondu.") == []
+    assert anonymize.person_spans("Client: nos clients attendent") == []
+    seeded = {"PERSON_3": "human", "PERSON_7": "client", "PERSON_9": "Élise Boucher"}
+    assert Tokenizer(seeded).keymap == {"PERSON_9": "Élise Boucher"}
+
 def test_a_family_name_the_singular_role_collides_with_is_still_a_person():
     # `jeune` vetoes only in lowercase, because `Jeune` is a family name and `jeunes`,
     # its plural in `_ROLES`, cannot be one.
