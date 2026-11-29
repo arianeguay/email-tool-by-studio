@@ -9,6 +9,7 @@ only record there and a worktree since removed took it along.
 import importlib.util
 import io
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -170,3 +171,65 @@ def test_a_set_aside_conversation_is_an_error_verdict_and_no_call(
     assert by_id["m2"]["error"] == "set_aside_after_repeated_failures"
     assert by_id["m3"]["error"] != "set_aside_after_repeated_failures"
     assert report["totals"]["llm_calls"] == 1
+
+
+def _poll(module, tmp_path, monkeypatch, capsys, run_id, mtime, fanout, stage1=None):
+    payload = _payload(tmp_path, stage1 or [_record("m2", "t2", True, 0)], fanout)
+    payload["previous_outputs"]["classify-pre"]["run_id"] = run_id
+    _run(module, payload, monkeypatch, capsys)
+    report = tmp_path / "reports" / f"{run_id}.json"
+    os.utime(report, (mtime, mtime))
+
+
+FAILED = {"results": [{"index": 0, "status": "failed", "error": "timeout"}]}
+# `VERDICT` above fails the reference taxonomy, which the cost tests never read.
+VALID = {**VERDICT, "subtype": "lesson_reminder", "suggested_action": "keep_visible"}
+
+
+def test_two_runs_failing_every_call_page_once(classify_post, tmp_path,
+                                               monkeypatch, capsys):
+    """STU-2174: the batch path never builds `StudioCliClassifier`, so its streak
+    alert never ran here."""
+    alerted = []
+    monkeypatch.setattr(classify_post.alerts, "notify", alerted.append)
+
+    for n in (1, 2, 3):
+        _poll(classify_post, tmp_path, monkeypatch, capsys, f"run-{n}", n, FAILED)
+
+    assert len(alerted) == 1
+    assert "studio_run_failed" in alerted[0]
+
+
+def test_a_run_that_classifies_something_rearms_the_alert(classify_post, tmp_path,
+                                                          monkeypatch, capsys):
+    alerted = []
+    monkeypatch.setattr(classify_post.alerts, "notify", alerted.append)
+    two = [_record("m2", "t2", True, 0), _record("m3", "t3", True, 1)]
+    one_ok = {"results": [{"index": 0, "status": "success", "output": VALID},
+                          {"index": 1, "status": "failed", "error": "timeout"}]}
+
+    _poll(classify_post, tmp_path, monkeypatch, capsys, "run-1", 1, FAILED)
+    _poll(classify_post, tmp_path, monkeypatch, capsys, "run-2", 2, one_ok, two)
+    _poll(classify_post, tmp_path, monkeypatch, capsys, "run-3", 3, FAILED)
+    assert alerted == []
+
+    _poll(classify_post, tmp_path, monkeypatch, capsys, "run-4", 4, FAILED)
+    assert len(alerted) == 1
+
+
+def test_a_run_with_no_stage2_call_neither_pages_nor_breaks_the_streak(
+        classify_post, tmp_path, monkeypatch, capsys):
+    """Nothing escalated, or every escalation set aside: no call was made, so the
+    run says nothing about whether stage 2 works."""
+    alerted = []
+    monkeypatch.setattr(classify_post.alerts, "notify", alerted.append)
+
+    _poll(classify_post, tmp_path, monkeypatch, capsys, "run-1", 1, FAILED)
+    _poll(classify_post, tmp_path, monkeypatch, capsys, "run-2", 2, None,
+          [_record("m1", "t1", False)])
+    _poll(classify_post, tmp_path, monkeypatch, capsys, "run-3", 3, None,
+          [{**_record("m2", "t2", True), "set_aside": True}])
+    assert alerted == []
+
+    _poll(classify_post, tmp_path, monkeypatch, capsys, "run-4", 4, FAILED)
+    assert len(alerted) == 1
