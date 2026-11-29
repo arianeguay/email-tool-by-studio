@@ -133,6 +133,7 @@ from email_classifier.orchestrate.stage2_client import (
     StudioCliClassifier,
     claude_code_inherits_host_config,
     preflight_anonymize_scope,
+    studio_too_old,
 )
 from email_classifier.providers import (
     bucket_label,
@@ -1051,6 +1052,11 @@ def main() -> int:
         level=logging.INFO,
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",
     )
+    too_old = studio_too_old()
+    if too_old:
+        # Serving anyway answers every notification and classifies nothing (STU-2167).
+        alerts.notify(f"email-classifier: the webhook cannot start — {too_old}")
+        return 1
     try:
         app = create_app()
     except GrantLost as exc:

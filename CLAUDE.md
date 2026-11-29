@@ -788,7 +788,12 @@ Consequences, each one tested:
   classification already on disk. `undo` takes this run like any other, including one
   that only planned: it mutated nothing but its draft is real, and refusing on the
   missing apply journal would leave in the mailbox the one thing it created.
-  A lost grant is the only failure that stops the process (STU-930): the Graph session,
+  Two failures stop the process. A Studio older than `MIN_STUDIO_VERSION` stops it at
+  startup with both versions in the alert (STU-2167): an older Studio rejects the
+  pipelines at load, so the webhook would answer every notification and classify
+  nothing. Raise the constant with any change that needs a newer Studio; `make
+  run-batch`, `mailbox-full` and `redraft` check it too, through `studio-gate`.
+  A lost grant is the other (STU-930): the Graph session,
   the Gmail service and the writer are all built with `interactive=False`, so what would
   open a browser raises `GrantLost` instead of blocking a service nobody is watching. An
   argument does not reach a subprocess: the `studio` children the webhook launches build
