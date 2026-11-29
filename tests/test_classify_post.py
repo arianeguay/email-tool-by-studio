@@ -19,8 +19,8 @@ from email_classifier import deployment
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
 VERDICT = {
-    "thread_id": "t2", "bucket": "B", "subtype": "club_question",
-    "confidence": "high", "suggested_action": "needs_reply",
+    "thread_id": "t2", "bucket": "B", "subtype": "lesson_reminder",
+    "confidence": "high", "suggested_action": "keep_visible",
     "suggested_label": None, "reasoning": "une question de parent",
 }
 
@@ -71,6 +71,10 @@ def _run(module, payload, monkeypatch, capsys):
     return json.loads(Path(out["report_path"]).read_text(encoding="utf-8"))
 
 
+def _statuses(report):
+    return {v["message_id"]: v["status"] for v in report["verdicts"]}
+
+
 def _usage(out):
     return {"by_model": {"claude-opus-4-8": {"completion_tokens": out,
                                              "total_tokens": out}}}
@@ -89,6 +93,7 @@ def test_the_report_carries_what_the_fanout_spent(classify_post, tmp_path,
 
     report = _run(classify_post, _payload(tmp_path, stage1, fanout), monkeypatch, capsys)
 
+    assert _statuses(report) == {"m1": "ok", "m2": "ok", "m3": "ok"}
     spend = report["cost"]["classify"]
     assert spend["llm_calls"] == 2
     assert spend["by_model"]["claude-opus-4-8"]["completion_tokens"] == 300
@@ -105,6 +110,7 @@ def test_a_resumed_item_costs_this_run_nothing(classify_post, tmp_path,
 
     report = _run(classify_post, _payload(tmp_path, stage1, fanout), monkeypatch, capsys)
 
+    assert _statuses(report) == {"m2": "ok"}
     assert report["cost"]["classify"]["llm_calls"] == 0
     assert report["cost"]["classify"]["unpriced_calls"] == 0
 
@@ -123,6 +129,7 @@ def test_an_item_that_died_before_reporting_is_still_a_call_it_made(
 
     report = _run(classify_post, _payload(tmp_path, stage1, fanout), monkeypatch, capsys)
 
+    assert _statuses(report)["m2"] == "ok"
     spend = report["cost"]["classify"]
     assert (spend["llm_calls"], spend["unpriced_calls"]) == (2, 1)
 
@@ -169,7 +176,7 @@ def test_a_set_aside_conversation_is_an_error_verdict_and_no_call(
     by_id = {v["message_id"]: v for v in report["verdicts"]}
     assert by_id["m2"]["status"] == "error"
     assert by_id["m2"]["error"] == "set_aside_after_repeated_failures"
-    assert by_id["m3"]["error"] != "set_aside_after_repeated_failures"
+    assert by_id["m3"]["status"] == "ok"
     assert report["totals"]["llm_calls"] == 1
 
 
@@ -182,8 +189,6 @@ def _poll(module, tmp_path, monkeypatch, capsys, run_id, mtime, fanout, stage1=N
 
 
 FAILED = {"results": [{"index": 0, "status": "failed", "error": "timeout"}]}
-# `VERDICT` above fails the reference taxonomy, which the cost tests never read.
-VALID = {**VERDICT, "subtype": "lesson_reminder", "suggested_action": "keep_visible"}
 
 
 def test_two_runs_failing_every_call_page_once(classify_post, tmp_path,
@@ -205,7 +210,7 @@ def test_a_run_that_classifies_something_rearms_the_alert(classify_post, tmp_pat
     alerted = []
     monkeypatch.setattr(classify_post.alerts, "notify", alerted.append)
     two = [_record("m2", "t2", True, 0), _record("m3", "t3", True, 1)]
-    one_ok = {"results": [{"index": 0, "status": "success", "output": VALID},
+    one_ok = {"results": [{"index": 0, "status": "success", "output": VERDICT},
                           {"index": 1, "status": "failed", "error": "timeout"}]}
 
     _poll(classify_post, tmp_path, monkeypatch, capsys, "run-1", 1, FAILED)
