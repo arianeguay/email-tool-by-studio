@@ -1741,6 +1741,12 @@ Consequences, each one tested:
   matched, and nobody was told. Distinct conversations, because one wedged message failing
   on every poll is `set_aside`'s case; a streak of provider notices stays the notice's
   alert alone.
+  That streak lives in `StudioCliClassifier`, which `classify-batch` never builds: its
+  escalations are `map:` items. So `classify-post` keeps its own (STU-2174), read off the
+  reports as `set_aside` reads them: when every stage-2 call of two runs in a row failed,
+  one alert names the current run's first failure tag, and only a run with an `ok`
+  verdict re-arms it. A run that made no call (nothing escalated, all set aside) neither
+  pages nor breaks the streak.
   Under `anthropic` (STU-1013) the same failure takes another shape, and it had to be
   measured rather than guessed: there is no CLI to answer in prose, the API refuses, and
   the engine writes the error on the *agent run*. Measured with an invalid key:
