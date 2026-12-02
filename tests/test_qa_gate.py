@@ -1,6 +1,7 @@
 """The frozen known-bad drafts and the harness that replays them (STU-1078)."""
 
 import json
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -614,6 +615,58 @@ def test_a_raise_on_a_nonempty_club_memory_store_is_still_unreachable(tmp_path):
 
     assert qa_replay.unreachable_in(stdout, tmp_path) == (CLUB_MEMORY,)
     assert qa_replay.empty_store_in(stdout, tmp_path) == ()
+
+
+def _memory_reads(tmp_path, *names):
+    """A journal where every `read_memory` call, one per name, raised."""
+    path = _journal(tmp_path, "abcdef12", *((CLUB_MEMORY, "FileNotFoundError") for _ in names))
+    starts = [json.dumps({"event": "tool_call_start", "tool": CLUB_MEMORY,
+                          "params": {"name": name}}) for name in names]
+    path.write_text("\n".join(starts) + "\n" + path.read_text(encoding="utf-8"),
+                    encoding="utf-8")
+
+
+LISTED_INDEX = "- [a-fact](a-fact.md): a fact (learned 2026-01-01 from PERSON_1)\n"
+
+
+def test_a_guess_from_an_empty_handed_index_is_excused_over_a_full_store(tmp_path):
+    """A frozen case hands the reviewer `memory_index: ""`, so any name it reads is a
+    guess: the tree's store holding facts does not make that a lost source (STU-2188)."""
+    _memory_dir(tmp_path, has_facts=True)
+    _memory_reads(tmp_path, "placeholder-check")
+    stdout = json.dumps({"id": "abcdef12-3456-7890-abcd-ef1234567890", "stages": []})
+
+    assert qa_replay.health_in(stdout, tmp_path, "") == ((CLUB_MEMORY,), (), (CLUB_MEMORY,))
+
+
+def test_a_name_the_handed_index_does_not_list_is_excused(tmp_path):
+    _memory_dir(tmp_path, has_facts=True)
+    _memory_reads(tmp_path, "placeholder")
+    stdout = json.dumps({"id": "abcdef12-3456-7890-abcd-ef1234567890", "stages": []})
+
+    assert qa_replay.health_in(stdout, tmp_path, LISTED_INDEX)[1:] == ((), (CLUB_MEMORY,))
+
+
+def test_a_name_the_handed_index_lists_that_raises_is_still_unreachable(tmp_path):
+    """The index promised that memory, so a raise on it is a real lost source."""
+    _memory_dir(tmp_path, has_facts=True)
+    _memory_reads(tmp_path, "placeholder", "a-fact")
+    stdout = json.dumps({"id": "abcdef12-3456-7890-abcd-ef1234567890", "stages": []})
+
+    assert qa_replay.health_in(stdout, tmp_path, LISTED_INDEX)[1:] == ((CLUB_MEMORY,), ())
+
+
+def test_the_replay_hands_the_items_index_to_the_health_check(tmp_path, monkeypatch):
+    _memory_dir(tmp_path, has_facts=True)
+    _memory_reads(tmp_path, "placeholder-check")
+    stdout = json.dumps({"id": "abcdef12-3456-7890-abcd-ef1234567890", "stages": []})
+    monkeypatch.setattr(qa_replay.subprocess, "run",
+                        lambda *a, **k: subprocess.CompletedProcess(a, 0, stdout, ""))
+
+    judgement = qa_replay.judge({"memory_index": ""}, {}, tmp_path, "r", tmp_path)
+
+    assert judgement.unreachable == ()
+    assert judgement.empty_store == (CLUB_MEMORY,)
 
 
 def test_a_rejection_from_a_reviewer_that_only_asked_an_empty_store_is_verified():

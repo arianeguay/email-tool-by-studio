@@ -54,18 +54,28 @@ UNRECORDED = "(no run journal)"
 # fact about this run's checkout, checked the same way the reviewer's own prompt reads
 # it (`club_memory.entries`), not re-derived from anything the run reported.
 #
+# The index the replayed item carried excuses it too (STU-2188): a reviewer handed an
+# index that lists none of the names it asked for could only guess them, whatever the
+# tree's store holds. A frozen case carries `memory_index: ""`, so any name it reads is
+# a guess. Asking for a name the handed index lists and still raising is a lost source.
+#
 # `org_web-search_site` and `mail_precedents-search_mail` are absent on purpose, for
 # the reason `qa_live_sources.SILENCED_TOOLS` gives: both define an empty answer
 # (`matches: []`) and never raise on it, so a raise from either is still the STU-1139
 # case with nothing left to distinguish.
-_EMPTY_STORE_CHECKS: dict[str, Callable[[Path], bool]] = {
-    "org_memory-read_memory": lambda cwd: not club_memory.entries(cwd / "club-memory"),
+_EMPTY_STORE_CHECKS: dict[str, Callable[[Path, tuple[str, ...], str | None], bool]] = {
+    "org_memory-read_memory": lambda cwd, names, index: (
+        not club_memory.entries(cwd / "club-memory")
+        or (index is not None and not any(f"]({name}.md)" in index for name in names))
+    ),
 }
 
 
-def _empty_store(tool: str, cwd: Path) -> bool:
+def _empty_store(
+    tool: str, cwd: Path, journal: Path, memory_index: str | None
+) -> bool:
     check = _EMPTY_STORE_CHECKS.get(tool)
-    return check is not None and check(cwd)
+    return check is not None and check(cwd, _requested_names(journal, tool), memory_index)
 
 
 @dataclass(frozen=True)
@@ -96,7 +106,8 @@ class Judgement:
     # anything (STU-1114).
     called: tuple[str, ...] = ()
     # Tools that raised on every call, excused: the store behind them was verifiably
-    # empty in this tree, so nothing was lost (STU-1235). Disjoint from `unreachable`,
+    # empty in this tree (STU-1235), or the index the reviewer was handed listed none of
+    # the names it asked for (STU-2188), so nothing was lost. Disjoint from `unreachable`,
     # not a subset of it — a tool is one or the other, never both.
     empty_store: tuple[str, ...] = ()
 
@@ -144,8 +155,25 @@ def tool_calls(journal: Path) -> tuple[tuple[str, ...], tuple[str, ...]]:
     return tuple(called), tuple(tool for tool in called if tool not in answered)
 
 
+def _requested_names(journal: Path, tool: str) -> tuple[str, ...]:
+    """Every `name` the run passed to `tool`, read off `tool_call_start`: the completion
+    event carries no parameters."""
+    names: list[str] = []
+    for line in journal.read_text(encoding="utf-8").splitlines():
+        try:
+            event = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if event.get("event") != "tool_call_start" or event.get("tool") != tool:
+            continue
+        name = (event.get("params") or {}).get("name")
+        if isinstance(name, str):
+            names.append(name)
+    return tuple(names)
+
+
 def health_in(
-    stdout: str, cwd: Path
+    stdout: str, cwd: Path, memory_index: str | None = None
 ) -> tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]:
     """What this run called, what it lost, and what it asked a store this tree says is
     empty.
@@ -160,6 +188,8 @@ def health_in(
     journal names which tools raised, `cwd` says whether that raise was expected, and
     only this function has both. `UNRECORDED` is neither lost nor excused — it never
     reaches the check, since there is no journal to have raised anything at all.
+    `memory_index` is the index the replayed item carried, `None` when the caller has
+    none to give.
 
     Public because `draft_bakeoff` drives its own pipeline and needs the same lookup
     (STU-1147). Written a second time there it would be a second definition of tool
@@ -177,7 +207,9 @@ def health_in(
     if len(journals) != 1:
         return (), (UNRECORDED,), ()
     called, raised = tool_calls(journals[0])
-    empty = tuple(tool for tool in raised if _empty_store(tool, cwd))
+    empty = tuple(
+        tool for tool in raised if _empty_store(tool, cwd, journals[0], memory_index)
+    )
     unreachable = tuple(tool for tool in raised if tool not in empty)
     return called, unreachable, empty
 
@@ -274,7 +306,9 @@ def _replay(
     if not verdicts:
         # stderr only: stdout is the run record, and it echoes the item back (STU-1010).
         print(f"{prefix}no verdict | rc={result.returncode}", file=sys.stderr)
-    called, unreachable, empty_store = health_in(result.stdout, cwd)
+    called, unreachable, empty_store = health_in(
+        result.stdout, cwd, item.get("memory_index")
+    )
     return Judgement(tuple(verdicts), unreachable, called, empty_store)
 
 

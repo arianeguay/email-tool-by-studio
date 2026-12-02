@@ -141,7 +141,9 @@ def _author(item: dict, model: str, provider: str | None, workdir: Path,
         print(f"  {model}: TIMEOUT after {timeout}s", file=sys.stderr)
         return draft_bakeoff.Authored(item["thread_id"], (), 0, {})
 
-    _, unreachable, empty_store = qa_replay.health_in(result.stdout, REPO_ROOT)
+    _, unreachable, empty_store = qa_replay.health_in(
+        result.stdout, REPO_ROOT, item.get("memory_index")
+    )
     authored = _authored(item["thread_id"], result.stdout, unreachable, empty_store)
     if authored.errored:
         # stderr only: stdout is the run record, and it echoes the item back (STU-1010).
