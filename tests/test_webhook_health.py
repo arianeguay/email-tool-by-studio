@@ -1088,6 +1088,23 @@ def test_drift_notifies_under_its_own_prefix(monkeypatch):
     assert _alerted[0].startswith("[DRIFT] ")
 
 
+def test_a_first_drift_is_listed_without_a_sound_and_an_outage_sounds(monkeypatch):
+    priorities = []
+    monkeypatch.setattr(check_webhook_health.alerts, "notify",
+                        lambda message, priority=0: priorities.append(priority))
+    _serve(monkeypatch, _OK)
+    _serve_drift(monkeypatch, deploy.Drift("dead", "beef", 1))
+    assert check_webhook_health.main([]) == 3
+
+    monkeypatch.setattr(
+        check_webhook_health.urllib.request, "urlopen",
+        lambda url, timeout=None: _raise(OSError("connection refused")),
+    )
+    assert check_webhook_health.main([]) == 2
+
+    assert priorities == [-1, 0]
+
+
 def test_a_forward_that_will_not_open_notifies(monkeypatch):
     monkeypatch.setenv("WEBHOOK_SSH_HOST", "serving-host")
     monkeypatch.setenv("WEBHOOK_HEALTH_URL", "http://127.0.0.1:18080/healthz")
