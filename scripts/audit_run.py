@@ -18,6 +18,8 @@
     python scripts/audit_run.py reviewed [--report ...] [--studio-log .studio/runs/<log>.jsonl ...]
         [--draft-journal logs/drafts/journal.jsonl] [--facts]
         (reads the mailbox: what the reviewer sent against what the drafter wrote)
+    python scripts/audit_run.py reply-delays --reviewed <reviewed-output.json> ...
+        (the window's reply-delay medians over several saved `reviewed` outputs)
     python scripts/audit_run.py coverage [--reports reports] [--audit-log audits/audit_log.json]
     python scripts/audit_run.py skip --run <run-id> --reason "..." [--skipped audits/skipped.json]
     python scripts/audit_run.py file [--reports reports] [--audit-log audits/audit_log.json]
@@ -748,7 +750,7 @@ def _reviewed(args, report_path: Path, report: dict) -> int:
     the drafter wrote before the rules existed. A figure that did not move is the
     finding, not something to explain away.
     """
-    from email_classifier import draft_delta, draft_pairing
+    from email_classifier import draft_delta, draft_pairing, reply_delay
     from email_classifier.placeholder import flag_sent
     from email_classifier.providers import get_drafter, get_thread_reader
     from email_classifier.qa_bakeoff import drafts_from_journal
@@ -810,6 +812,15 @@ def _reviewed(args, report_path: Path, report: dict) -> int:
         # Lexical bands stay in `by_outcome`; this is the reading an audit quotes.
         summary["by_facts"] = fact_read.annotate(rows, drafted, sent_bodies, Path.cwd(),
                                                   args.provider or fact_read.DEFAULT_PROVIDER)
+    # The delay a waiting draft buys, against replies sent on conversations we never
+    # drafted (STU-2175): rewritten wording says nothing about whether it helped.
+    incoming = reply_delay.latest_incoming(report.get("verdicts", []))
+    reply_delay.annotate(rows, incoming, written, replies)
+    undrafted = sorted(t for t in incoming
+                       if t not in latest and t not in unmatched)
+    no_draft = reply_delay.baseline_rows(
+        incoming, reader.sent_replies({t: incoming[t] for t in undrafted}) if undrafted else {})
+    summary["reply_delay"] = reply_delay.summarise(rows, no_draft)
     rows += [{"thread_id": t, "outcome": UNMATCHED_ITEM} for t in sorted(unmatched)]
     rows += [{"thread_id": t, "outcome": NO_WRITE_TIME} for t in sorted(untimed)]
 
@@ -831,6 +842,7 @@ def _reviewed(args, report_path: Path, report: dict) -> int:
         "sent_with_placeholder": sent_with_placeholder,
         **summary,
         "rows": rows,
+        "no_draft_rows": no_draft,
     }, indent=2, ensure_ascii=False))
     return 0
 
@@ -918,7 +930,7 @@ def main() -> int:
     parser.add_argument("command",
                         choices=["metrics", "check", "rules", "cost", "coverage", "skip",
                                  "file", "log-check", "drafts", "recall", "call-floor",
-                                 "reviewed", "sequence"])
+                                 "reviewed", "reply-delays", "sequence"])
     parser.add_argument("--report", type=Path, default=None)
     parser.add_argument("--log", type=Path, default=Path("logs/frontier.jsonl"))
     parser.add_argument("--dump", type=Path, default=None)
@@ -960,6 +972,8 @@ def main() -> int:
     parser.add_argument("--provider", default=os.environ.get("STUDIO_PROVIDER") or None,
                         help="reviewed --facts: the reader's provider "
                              "(default: STUDIO_PROVIDER, else the reader's own default)")
+    parser.add_argument("--reviewed", type=Path, nargs="+", default=None,
+                        help="reply-delays: the saved JSON of each run's `reviewed`")
     args = parser.parse_args()
 
     # `--run` is top-level and only two subcommands read it, so anywhere else it was
@@ -989,6 +1003,14 @@ def main() -> int:
 
     if args.command == "sequence":
         return _sequence(args)
+
+    if args.command == "reply-delays":
+        from email_classifier import reply_delay
+        if not args.reviewed:
+            sys.exit("reply-delays reads saved `reviewed` outputs: pass --reviewed <file>...")
+        print(json.dumps(reply_delay.window([_load_json(p) for p in args.reviewed]),
+                         indent=2, ensure_ascii=False))
+        return 0
 
     if args.command == "skip":
         return _skip(args)

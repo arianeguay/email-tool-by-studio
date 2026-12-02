@@ -1381,3 +1381,57 @@ def test_reviewed_refuses_without_the_drafts_journal(monkeypatch, tmp_path):
              extra=["--studio-log", str(_two_draft_journal(tmp_path)),
                     "--draft-journal", str(tmp_path / "absent.jsonl")])
     assert "no drafts journal" in str(exc.value)
+
+
+class _TimedMailbox:
+    """A reply three hours after each instant asked, and no draft left in the folder."""
+
+    def __init__(self):
+        self.asked = []
+
+    def sent_replies(self, written_at):
+        self.asked.append(dict(written_at))
+        return {t: {"body": "Bonjour, oui c'est bien samedi.",
+                    "sent_at": "2026-10-16T15:00:00+00:00"} for t in written_at}
+
+    def find_draft(self, thread_id):
+        return None
+
+
+def test_reviewed_reports_reply_delays_against_undrafted_replies(monkeypatch, tmp_path,
+                                                                  capsys):
+    """STU-2175: the delay from the incoming message and from our draft to the reply,
+    and the same delay on a conversation answered with no draft, as the baseline."""
+    from email_classifier import providers
+
+    mailbox = _TimedMailbox()
+    monkeypatch.setattr(providers, "get_thread_reader", lambda provider: mailbox)
+    monkeypatch.setattr(providers, "get_drafter", lambda provider: mailbox)
+    report = _one_verdict_report()
+    report["verdicts"] = [
+        {**report["verdicts"][0], "thread_id": "T1", "message_id": "m1",
+         "date": "2026-10-16T10:00:00+00:00"},
+        {**report["verdicts"][0], "thread_id": "U1", "message_id": "m2",
+         "date": "2026-10-16T05:00:00+00:00"},
+    ]
+
+    code = _run(monkeypatch, tmp_path, "reviewed", report,
+                extra=["--studio-log", str(_two_draft_journal(tmp_path)),
+                       "--draft-journal", str(_draft_journal(tmp_path, "T1"))])
+
+    out = json.loads(capsys.readouterr().out)
+    assert code == 0
+    row = next(r for r in out["rows"] if r["thread_id"] == "T1")
+    assert (row["incoming_to_reply_h"], row["draft_to_reply_h"]) == (5.0, 3.0)
+    assert mailbox.asked[-1] == {"U1": "2026-10-16T05:00:00+00:00"}
+    assert out["no_draft_rows"] == [{"thread_id": "U1", "incoming_to_reply_h": 10.0}]
+    assert out["reply_delay"]["incoming_to_reply_median_h"] == 5.0
+    assert out["reply_delay"]["no_draft_incoming_to_reply_median_h"] == 10.0
+
+    saved = tmp_path / "r1-reviewed.json"
+    saved.write_text(json.dumps(out), encoding="utf-8")
+    assert _run(monkeypatch, tmp_path, "reply-delays", report,
+                extra=["--reviewed", str(saved), str(saved)]) == 0
+    window = json.loads(capsys.readouterr().out)
+    assert window["answered"] == 2
+    assert window["no_draft_incoming_to_reply_median_h"] == 10.0
