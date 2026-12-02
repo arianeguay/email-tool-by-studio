@@ -71,6 +71,12 @@ def test_a_model_on_athena_is_listed_at_zero_not_left_unknown(model):
     assert price({"prompt_tokens": 1_000_000, "completion_tokens": 1_000_000}, model) == 0
 
 
+def test_a_local_gguf_model_path_prices_at_zero():
+    """STU-2182: llama-swap's usage names the model by its file, not its alias."""
+    assert price({"prompt_tokens": 1_000_000, "completion_tokens": 1_000_000},
+                 "/models/qwen3.8-27b-q4_k_m.gguf") == 0
+
+
 def test_a_dated_model_id_prices_at_its_familys_rate():
     counts = {"prompt_tokens": 1_000_000, "cache_creation_tokens": 500_000,
               "cached_input_tokens": 250_000, "completion_tokens": 100_000}

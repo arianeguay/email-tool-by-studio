@@ -78,6 +78,10 @@ _RELEASE_DATE_SUFFIX = re.compile(r"-\d{8}$")
 
 def _rates(model: str) -> tuple[float, float]:
     """The table's (input, output) rates for a model id, dated or not."""
+    # llama-server reports the file it loaded, not the alias the config asked for
+    # (STU-2182). A model served from a GGUF file runs locally and bills nothing.
+    if model.endswith(".gguf"):
+        return (0.0, 0.0)
     try:
         return PRICES_USD_PER_MTOK[_RELEASE_DATE_SUFFIX.sub("", model)]
     except KeyError:
