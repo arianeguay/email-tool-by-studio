@@ -141,6 +141,11 @@ BLIND_AFTER_RUNS = 3
 # and is then spent for as long as the drift stands.
 SUSTAINED_AFTER_RUNS = 6
 
+# Listed without a sound: a first drift and an audit window wait for a read, and only
+# what stops classification sounds. An unfixed drift (9) sounds: it exists to be heard
+# after the quiet one was not.
+_QUIET = {3, AUDIT_EXPIRING}
+
 _PREFIX = {0: "", 3: "[DRIFT]", 6: "[EXPIRING]", 8: "[BLIND]", 9: "[DRIFT UNFIXED]",
            10: "[AUDIT EXPIRING]"}
 
@@ -213,7 +218,7 @@ def main(argv: list[str] | None = None) -> int:
     previous = _last_exit(args.journal)
     _record(args.journal, code, message, args.source, drift)
     if code != 0 and code != previous:
-        alerts.notify(line, priority=-1 if code == AUDIT_EXPIRING else 0)
+        alerts.notify(line, priority=-1 if code in _QUIET else 0)
     return code
 
 
