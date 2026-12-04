@@ -19,7 +19,9 @@
         [--draft-journal logs/drafts/journal.jsonl] [--facts]
         (reads the mailbox: what the reviewer sent against what the drafter wrote)
     python scripts/audit_run.py reply-delays --reviewed <reviewed-output.json> ...
-        (the window's reply-delay medians over several saved `reviewed` outputs)
+        [--reports reports --since YYYY-MM-DD [--until YYYY-MM-DD]]
+        (the window's reply-delay medians over several saved `reviewed` outputs; with
+        --since, the no-draft baseline is read from the mailbox over every report)
     python scripts/audit_run.py coverage [--reports reports] [--audit-log audits/audit_log.json]
     python scripts/audit_run.py skip --run <run-id> --reason "..." [--skipped audits/skipped.json]
     python scripts/audit_run.py file [--reports reports] [--audit-log audits/audit_log.json]
@@ -847,6 +849,32 @@ def _reviewed(args, report_path: Path, report: dict) -> int:
     return 0
 
 
+def _window_baseline(args) -> list[dict]:
+    """Replies to conversations no run drafted, over every report in the window (STU-2187).
+
+    A run's own report only holds what that run classified, and `reviewed` only reads
+    runs that drafted: pooling their baselines left one reply for a month.
+    """
+    from email_classifier import reply_delay
+    from email_classifier.providers import get_thread_reader
+    from email_classifier.stage1.policy import load_policy
+
+    if not args.draft_journal.exists():
+        sys.exit(f"no drafts journal at {args.draft_journal}: it is the only record of "
+                 "which conversations a run drafted, and those leave the baseline")
+    reports = [_load_json(p) for p in _reports(args.reports)]
+    for report in reports:
+        _assert_named_mailbox(report)
+    drafted = reply_delay.drafted_since(_load_jsonl(args.draft_journal), args.since)
+    undrafted = {t: at for t, at
+                 in reply_delay.window_incoming(reports, args.since, args.until).items()
+                 if t not in drafted}
+    if not undrafted:
+        return []
+    reader = get_thread_reader(load_policy(Path("rules/policy.yaml")).email_provider)
+    return reply_delay.baseline_rows(undrafted, reader.sent_replies(undrafted))
+
+
 def _studio_log(args, run_id: str) -> Path | None:
     """The Studio log of a run written before its artifacts carried their own counts."""
     if args.studio_log is not None:
@@ -974,6 +1002,11 @@ def main() -> int:
                              "(default: STUDIO_PROVIDER, else the reader's own default)")
     parser.add_argument("--reviewed", type=Path, nargs="+", default=None,
                         help="reply-delays: the saved JSON of each run's `reviewed`")
+    parser.add_argument("--since", default=None,
+                        help="reply-delays: read the no-draft baseline from every report "
+                             "in --reports with a message on or after this day (YYYY-MM-DD)")
+    parser.add_argument("--until", default=None,
+                        help="reply-delays: the window's end, exclusive (YYYY-MM-DD)")
     args = parser.parse_args()
 
     # `--run` is top-level and only two subcommands read it, so anywhere else it was
@@ -1008,8 +1041,11 @@ def main() -> int:
         from email_classifier import reply_delay
         if not args.reviewed:
             sys.exit("reply-delays reads saved `reviewed` outputs: pass --reviewed <file>...")
-        print(json.dumps(reply_delay.window([_load_json(p) for p in args.reviewed]),
-                         indent=2, ensure_ascii=False))
+        if args.until and not args.since:
+            sys.exit("--until bounds the window --since opens: pass both")
+        outputs = [_load_json(p) for p in args.reviewed]
+        no_draft = _window_baseline(args) if args.since else None
+        print(json.dumps(reply_delay.window(outputs, no_draft), indent=2, ensure_ascii=False))
         return 0
 
     if args.command == "skip":

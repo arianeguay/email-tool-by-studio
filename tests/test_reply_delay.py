@@ -75,3 +75,36 @@ def test_a_window_pools_every_runs_rows():
     assert window["incoming_to_reply_median_h"] == 4.0
     assert window["draft_to_reply_median_h"] == 2.0
     assert window["no_draft_incoming_to_reply_median_h"] == 20.0
+
+
+def test_the_window_keeps_each_conversations_newest_message_inside_it():
+    reports = [
+        {"verdicts": [{"thread_id": "U1", "date": "2026-10-31T23:00:00+00:00"},
+                      {"thread_id": "U2", "date": "2026-11-02T08:00:00+00:00"}]},
+        {"verdicts": [{"thread_id": "U1", "date": "2026-11-03T08:00:00+00:00"},
+                      {"thread_id": "U3", "date": "2026-12-01T08:00:00+00:00"}]},
+    ]
+    assert reply_delay.window_incoming(reports, "2026-11-01", "2026-12-01") == {
+        "U1": "2026-11-03T08:00:00+00:00", "U2": "2026-11-02T08:00:00+00:00"}
+
+
+def test_drafted_since_takes_ok_writes_from_any_run_on_or_after_the_window_start():
+    journal = [
+        {"run_id": "r1", "thread_id": "T1", "status": "ok",
+         "timestamp": "2026-11-02T08:00:00+00:00"},
+        {"run_id": "r2", "thread_id": "T2", "status": "ok",
+         "timestamp": "2026-12-01T00:05:00+00:00"},
+        {"run_id": "r3", "thread_id": "T3", "status": "error",
+         "timestamp": "2026-11-02T08:00:00+00:00"},
+        {"run_id": "r4", "thread_id": "T4", "status": "ok",
+         "timestamp": "2026-10-30T08:00:00+00:00"},
+    ]
+    assert reply_delay.drafted_since(journal, "2026-11-01") == {"T1", "T2"}
+
+
+def test_a_window_baseline_replaces_the_one_each_output_carries():
+    outputs = [{"run_id": "r1", "rows": [], "no_draft_rows": [{"incoming_to_reply_h": 30.0}]}]
+    no_draft = [{"incoming_to_reply_h": 2.0}, {"incoming_to_reply_h": 4.0}]
+    window = reply_delay.window(outputs, no_draft)
+    assert window["no_draft_replies"] == 2
+    assert window["no_draft_incoming_to_reply_median_h"] == 3.0
