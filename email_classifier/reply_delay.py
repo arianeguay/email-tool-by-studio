@@ -47,6 +47,25 @@ def annotate(rows: list[dict], incoming: dict[str, str], written: dict[str, str]
         row["draft_to_reply_h"] = hours(written.get(row["thread_id"]), sent_at)
 
 
+def window_incoming(reports: list[dict], since: str, until: str | None) -> dict[str, str]:
+    """Each conversation's newest message across every report, kept when its day is in
+    [since, until): a conversation is read once, whichever run classified it (STU-2187)."""
+    incoming = latest_incoming([v for r in reports for v in r.get("verdicts", [])])
+    return {t: at for t, at in incoming.items()
+            if since <= at[:10] and (until is None or at[:10] < until)}
+
+
+def drafted_since(journal: list[dict], since: str) -> set[str]:
+    """Conversations any run wrote a draft for on or after `since`.
+
+    No upper bound: a message late on the window's last day drafted just after it
+    still had a draft waiting, and does not belong in the baseline.
+    """
+    return {e["thread_id"] for e in journal
+            if e.get("status") == "ok" and e.get("thread_id")
+            and (e.get("timestamp") or "")[:10] >= since}
+
+
 def baseline_rows(incoming: dict[str, str], replies: dict[str, dict]) -> list[dict]:
     """Conversations answered with no draft of ours, one row per reply."""
     rows = []
@@ -76,8 +95,13 @@ def summarise(rows: list[dict], no_draft: list[dict]) -> dict:
     }
 
 
-def window(outputs: list[dict]) -> dict:
-    """The same medians over several runs' `reviewed` outputs."""
+def window(outputs: list[dict], no_draft: list[dict] | None = None) -> dict:
+    """The same medians over several runs' `reviewed` outputs.
+
+    `no_draft` is the baseline read over the window's reports; without it, the
+    baseline each output carries, which only covers runs that drafted.
+    """
     rows = [r for out in outputs for r in out.get("rows", [])]
-    no_draft = [r for out in outputs for r in out.get("no_draft_rows", [])]
+    if no_draft is None:
+        no_draft = [r for out in outputs for r in out.get("no_draft_rows", [])]
     return {"runs": [out.get("run_id") for out in outputs], **summarise(rows, no_draft)}

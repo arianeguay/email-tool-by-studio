@@ -1435,3 +1435,53 @@ def test_reviewed_reports_reply_delays_against_undrafted_replies(monkeypatch, tm
     window = json.loads(capsys.readouterr().out)
     assert window["answered"] == 2
     assert window["no_draft_incoming_to_reply_median_h"] == 10.0
+
+
+def test_reply_delays_reads_the_baseline_from_every_report_in_the_window(
+        monkeypatch, tmp_path, capsys):
+    """STU-2187: an undrafted conversation from a run that drafted nothing is in the
+    baseline; one another run of the window drafted is not, whichever report holds it."""
+    from email_classifier import providers
+
+    mailbox = _TimedMailbox()
+    monkeypatch.setattr(providers, "get_thread_reader", lambda provider: mailbox)
+    verdict = _one_verdict_report()["verdicts"][0]
+
+    def report(run_id, *threads):
+        return {**_one_verdict_report(), "run_id": run_id, "verdicts": [
+            {**verdict, "thread_id": t, "message_id": f"m-{t}", "date": at}
+            for t, at in threads]}
+
+    reports = tmp_path / "reports"
+    reports.mkdir()
+    (reports / "run-2.json").write_text(json.dumps(report(
+        "run-2", ("U1", "2026-10-16T10:00:00+00:00"), ("T2", "2026-10-16T09:00:00+00:00"),
+        ("U9", "2026-09-20T08:00:00+00:00"))), encoding="utf-8")
+    journal = tmp_path / "draft-journal.jsonl"
+    journal.write_text(json.dumps({
+        "timestamp": "2026-10-16T10:00:00+00:00", "run_id": "run-3", "thread_id": "T2",
+        "message_id": "m-T2", "status": "ok"}), encoding="utf-8")
+    saved = tmp_path / "reviewed.json"
+    saved.write_text(json.dumps({"run_id": "run-1", "rows": [], "no_draft_rows": [
+        {"thread_id": "X", "incoming_to_reply_h": 99.0}]}), encoding="utf-8")
+
+    code = _run(monkeypatch, tmp_path, "reply-delays", report(
+        "run-1", ("U2", "2026-10-16T12:00:00+00:00")),
+        extra=["--reviewed", str(saved), "--draft-journal", str(journal),
+               "--since", "2026-10-01", "--until", "2026-11-01"])
+
+    out = json.loads(capsys.readouterr().out)
+    assert code == 0
+    assert mailbox.asked == [{"U1": "2026-10-16T10:00:00+00:00",
+                              "U2": "2026-10-16T12:00:00+00:00"}]
+    assert out["no_draft_replies"] == 2
+    assert out["no_draft_incoming_to_reply_median_h"] == 4.0
+
+
+def test_reply_delays_refuses_an_until_without_a_since(monkeypatch, tmp_path):
+    saved = tmp_path / "reviewed.json"
+    saved.write_text(json.dumps({"run_id": "run-1", "rows": []}), encoding="utf-8")
+    with pytest.raises(SystemExit) as exc:
+        _run(monkeypatch, tmp_path, "reply-delays", _one_verdict_report(),
+             extra=["--reviewed", str(saved), "--until", "2026-12-01"])
+    assert "--since" in str(exc.value)
