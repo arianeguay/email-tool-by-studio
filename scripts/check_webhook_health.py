@@ -13,7 +13,7 @@ fixes — answered every one of these checks for days. Its own code because a be
 host is not an outage, and 2 has to keep meaning only "the webhook is dead".
 
 Since STU-1037 it dials through the same ssh forward a delivery round opens, so a
-laptop asks the staging webhook rather than its own empty loopback. A forward that
+laptop reads the staging webhook rather than its own empty loopback. A forward that
 does not come up gets its own code too, for the reason 3 has one: the machine
 running this learned nothing about the webhook, and saying it is dead is the false
 alarm the forward was added to end.

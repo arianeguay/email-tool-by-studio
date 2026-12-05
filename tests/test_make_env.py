@@ -1,6 +1,6 @@
 """The environment wins over `.env`, and an unresolved `op://` value refuses (STU-2012).
 
-`vwrun run --env-file .env -- make <target>` resolved each reference and the Makefile's
+`op run --env-file .env -- make <target>` resolved each reference and the Makefile's
 `-include .env` wrote the literal reference back over it, so a Graph login went out
 against `.../op://Dev/...`. Each case runs the real Makefile against a throwaway `.env`.
 """
@@ -33,7 +33,8 @@ def test_an_unresolved_reference_refuses_and_names_the_command(tmp_path):
     result = _make(tmp_path, "OUTLOOK_TENANT_ID=op://Dev/item/field\n", "probe")
     assert result.returncode != 0
     assert "OUTLOOK_TENANT_ID" in result.stderr
-    assert "vwrun run --env-file .env -- make probe" in result.stderr
+    assert "op:// resolver" in result.stderr
+    assert "op run --env-file .env -- make probe" in result.stderr
     assert "op://" not in result.stdout
 
 

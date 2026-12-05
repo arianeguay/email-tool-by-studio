@@ -3,7 +3,7 @@
 # exported. Loading it here covers every target at once.
 #
 # The environment wins over `.env` (STU-2012). A makefile assignment beats the
-# environment, so `vwrun run --env-file .env -- make <target>` resolved each `op://`
+# environment, so `op run --env-file .env -- make <target>` resolved each `op://`
 # reference and the include put the literal reference straight back. Every key `.env`
 # names that the environment already carries is saved before the include and restored
 # after it, as a simple variable so a `$` in a secret is never expanded.
@@ -17,7 +17,7 @@ unexport ENV_FILE_KEYS UNRESOLVED_KEYS OFFLINE_GOALS
 # A key still holding an `op://` reference is a secret nothing resolved, and the call it
 # feeds fails on the reference itself (STU-2012: a Graph login against
 # `.../op://Dev/...`). Refused before any recipe runs, so before any LLM or Graph call.
-# Only the goals that read no secret may run without `vwrun run`; a new target refuses until
+# Only the goals that read no secret may run without an op:// resolver; a new target refuses until
 # it is listed here, the direction a forgotten entry should fail in.
 # pull-webhook is listed because only its dispatch runs here: it reads WEBHOOK_SSH_HOST and
 # opens ssh to the serving host, which reads its own .env (STU-2066).
@@ -25,7 +25,7 @@ OFFLINE_GOALS := test test-venv test-ner clean hooks observe-spans-check qa-gate
 UNRESOLVED_KEYS := $(strip $(foreach k,$(ENV_FILE_KEYS),$(if $(filter op://%,$(value $k)),$k)))
 ifneq ($(UNRESOLVED_KEYS),)
 ifneq ($(filter-out $(OFFLINE_GOALS),$(or $(MAKECMDGOALS),default)),)
-$(error .env sets $(words $(UNRESOLVED_KEYS)) key(s) to an op:// reference nothing resolved: $(UNRESOLVED_KEYS). Run: vwrun run --env-file .env -- make $(MAKECMDGOALS))
+$(error .env sets $(words $(UNRESOLVED_KEYS)) key(s) to an op:// reference nothing resolved: $(UNRESOLVED_KEYS). Run it under an op:// resolver, e.g.: op run --env-file .env -- make $(MAKECMDGOALS))
 endif
 endif
 # `export` above sends every variable to every child, `.env` included. All three agents
