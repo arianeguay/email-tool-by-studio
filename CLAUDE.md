@@ -374,8 +374,8 @@ main checkout, so a task that fetches, seeds, applies or drafts has no token and
 without a trailing slash (STU-961), the only form that matches a symlink: a directory
 pattern does not, and `git add -A` used to commit the links.
 
-When `.env` holds 1Password references (`op://...`) rather than values, a target that
-reads a secret runs under `op run` (STU-2012):
+When `.env` holds `op://...` references rather than values, a target that reads a
+secret runs under a resolver of those references, such as `op run` (STU-2012):
 
 ```bash
 op run --env-file .env -- make <target>
@@ -389,7 +389,7 @@ resolved every reference and the `-include` immediately rewrote it to the litera
 through (measured 2026-11-02: without `-e` the variable arrives as `op://`, with `-e` it
 arrives resolved). A key that still carries `op://` is refused at parse time, before any
 recipe and so before any LLM or Graph call, with a message that names the command. Only
-the targets that read no secret run without `op run`: `test`, `test-venv`, `test-ner`,
+the targets that read no secret run without a resolver: `test`, `test-venv`, `test-ner`,
 `clean`, the four `*-check` targets that compare a committed record, and `pull-webhook`,
 whose workstation half only opens ssh to the serving host (`OFFLINE_GOALS`, STU-2066),
 and `memory-harvest-approve`, which only writes local files.

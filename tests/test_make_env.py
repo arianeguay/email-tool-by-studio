@@ -33,6 +33,7 @@ def test_an_unresolved_reference_refuses_and_names_the_command(tmp_path):
     result = _make(tmp_path, "OUTLOOK_TENANT_ID=op://Dev/item/field\n", "probe")
     assert result.returncode != 0
     assert "OUTLOOK_TENANT_ID" in result.stderr
+    assert "op:// resolver" in result.stderr
     assert "op run --env-file .env -- make probe" in result.stderr
     assert "op://" not in result.stdout
 
