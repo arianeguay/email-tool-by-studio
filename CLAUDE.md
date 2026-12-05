@@ -374,22 +374,23 @@ main checkout, so a task that fetches, seeds, applies or drafts has no token and
 without a trailing slash (STU-961), the only form that matches a symlink: a directory
 pattern does not, and `git add -A` used to commit the links.
 
-When `.env` holds 1Password references (`op://...`) rather than values, a target that
-reads a secret runs under `op run` (STU-2012):
+When `.env` holds `op://...` references rather than values, a target that reads a
+secret runs under `vwrun run`, which resolves them from the Vaultwarden vault (STU-2012,
+HOM-2313; 1Password's CLI resolved them before):
 
 ```bash
-op run --env-file .env -- make <target>
+vwrun run --env-file .env -- make <target>
 ```
 
 No `-e` is needed: the Makefile lets the environment win over `.env`. Every key that
 `.env` names and the environment already carries is saved before the `-include` and put
-back after it. Before that, the makefile assignment beat the environment, so `op run`
+back after it. Before that, the makefile assignment beat the environment, so the resolver
 resolved every reference and the `-include` immediately rewrote it to the literal
 `op://`: `make qa-gate` sent a Graph login to `.../op://Dev/...`, and only `make -e` got
 through (measured 2026-11-02: without `-e` the variable arrives as `op://`, with `-e` it
 arrives resolved). A key that still carries `op://` is refused at parse time, before any
 recipe and so before any LLM or Graph call, with a message that names the command. Only
-the targets that read no secret run without `op run`: `test`, `test-venv`, `test-ner`,
+the targets that read no secret run without `vwrun run`: `test`, `test-venv`, `test-ner`,
 `clean`, the four `*-check` targets that compare a committed record, and `pull-webhook`,
 whose workstation half only opens ssh to the serving host (`OFFLINE_GOALS`, STU-2066),
 and `memory-harvest-approve`, which only writes local files.
