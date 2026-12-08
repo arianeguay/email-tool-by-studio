@@ -29,6 +29,9 @@ or no term at all refuses the commit, since a guard that read nothing passes eve
 A machine that never ran `make hooks` (CI, a cloud session) has no guard, which is why
 the rule above is written down as well.
 
+Commit without `-s`: the sign-off carries the author's name, which the keymap holds, so the
+hook refuses it. This repository asks for no DCO; a `Co-authored-by` trailer passes.
+
 ## Setup
 
 ```bash
