@@ -57,6 +57,18 @@ def redact(
     )
 
 
+def _head(body: str) -> str:
+    """The first `BODY_LIMIT` characters, cut between words.
+
+    Cut before the redaction and not only after: the detector takes about a second per
+    600 characters on a CPU, and a 37,000-character body spent over half a minute on text
+    the limit then threw away, past the tool's 30 s timeout (STU-2233).
+    """
+    if len(body) <= BODY_LIMIT:
+        return body
+    return body[:BODY_LIMIT].rsplit(maxsplit=1)[0]
+
+
 def search(query: str, searcher, limit: int = MATCH_LIMIT) -> dict:
     """Prior mail on `query`, redacted before any of it can reach the LLM."""
     tokenizer = Tokenizer()
@@ -66,7 +78,7 @@ def search(query: str, searcher, limit: int = MATCH_LIMIT) -> dict:
         "matches": [
             {"date": hit["date"],
              "direction": hit["direction"],
-             "body": redact(hit["body"], tokenizer, words)[:BODY_LIMIT]}
+             "body": redact(_head(hit["body"]), tokenizer, words)[:BODY_LIMIT]}
             for hit in searcher.search_messages(query, limit)
         ],
     }
@@ -74,12 +86,12 @@ def search(query: str, searcher, limit: int = MATCH_LIMIT) -> dict:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--query", required=True)
     parser.add_argument("--policy", default=str(REPO_ROOT / "rules/policy.yaml"))
     args = parser.parse_args()
 
     policy = load_policy(Path(args.policy))
-    result = search(args.query, get_precedent_searcher(policy.email_provider))
+    query = json.load(sys.stdin)["query"]
+    result = search(query, get_precedent_searcher(policy.email_provider))
     json.dump(result, sys.stdout, ensure_ascii=False)
 
 

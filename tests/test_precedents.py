@@ -7,6 +7,8 @@ asked to find.
 """
 
 import importlib.util
+import json
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -176,6 +178,25 @@ def test_a_deleted_or_junked_message_is_not_a_precedent():
     assert [hit["body"] for hit in hits] == ["Le remboursement est traité sous 10 jours."]
 
 
+def test_only_the_kept_part_of_a_long_body_reaches_the_detector(monkeypatch):
+    # The detector costs about a second per 600 characters, and the tool is killed at 30 s.
+    seen = []
+    monkeypatch.setattr("email_classifier.anonymize._person_spans",
+                        lambda text, from_address=None: seen.append(len(text)) or [])
+    hits = [{**HITS[1], "body": "un mot de plus. " * 2500}] * precedents.MATCH_LIMIT
+
+    precedents.search("mot", _Searcher(hits))
+
+    assert 0 < sum(seen) <= precedents.BODY_LIMIT * precedents.MATCH_LIMIT
+
+
+def test_a_long_body_is_cut_between_words():
+    # A cut inside an address or a name would leave a fragment no pattern recognizes.
+    body = "x" * (precedents.BODY_LIMIT - 5) + " parent@example.com suite"
+
+    assert precedents._head(body) == "x" * (precedents.BODY_LIMIT - 5)
+
+
 def _studio(relative: str) -> dict:
     root = Path(__file__).resolve().parents[1] / ".studio"
     return yaml.safe_load((root / relative).read_text(encoding="utf-8"))
@@ -185,3 +206,38 @@ def test_the_agent_chooses_the_words_and_not_the_mailbox():
     command = _studio("tools/mail-precedents.tool.yaml")["commands"][0]
 
     assert set(command["parameters"]) == {"query"}
+
+
+def _rendered(query: str) -> str:
+    """The command as Studio renders it: `{{x | json}}` is JSON.stringify."""
+    command = _studio("tools/mail-precedents.tool.yaml")["commands"][0]["execute"]["command"]
+    return command.replace("{{query | json}}", json.dumps(query, ensure_ascii=False))
+
+
+def _fake_python(tmp_path: Path, body: str) -> dict:
+    fake = tmp_path / "python"
+    fake.write_text(f"#!/bin/sh\n{body}\n", encoding="utf-8")
+    fake.chmod(0o755)
+    return {"PATH": "/usr/bin:/bin", "PYTHON": str(fake)}
+
+
+def test_the_query_reaches_python_untouched_by_the_shell(tmp_path):
+    query = 'le "plan" $(touch pwned) `touch pwned`\nSTUDIO_EOF\ntouch pwned'
+
+    ran = subprocess.run(["sh", "-c", _rendered(query)], cwd=tmp_path, capture_output=True,
+                         text=True, env=_fake_python(tmp_path, "cat"))
+
+    assert json.loads(ran.stdout) == {"query": query}
+    assert not (tmp_path / "pwned").exists()
+
+
+def test_a_search_killed_at_the_timeout_leaves_no_process_behind(tmp_path):
+    # Studio's timeout signals the shell it started, so that pid has to be Python's.
+    env = _fake_python(tmp_path, "echo $$; exec sleep 60")
+    shell = subprocess.Popen(["sh", "-c", _rendered("x")], stdout=subprocess.PIPE,
+                             text=True, env=env)
+    try:
+        assert int(shell.stdout.readline()) == shell.pid
+    finally:
+        shell.kill()
+        shell.wait()
