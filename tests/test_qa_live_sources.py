@@ -67,10 +67,10 @@ def test_a_tool_with_no_defined_empty_answer_is_refused():
 # --- the shim answers, and hands everything else to the real interpreter ---
 
 
-def _shim(argv, silenced):
+def _shim(argv, silenced, stdin=""):
     return subprocess.run(
         [sys.executable, str(SHIM), *argv],
-        capture_output=True, text=True,
+        capture_output=True, text=True, input=stdin,
         env={
             "PATH": "/usr/bin:/bin",
             qa_live_sources.SILENCED_ENV: silenced,
@@ -81,8 +81,8 @@ def _shim(argv, silenced):
 
 
 def test_the_shim_answers_a_silenced_module_with_an_empty_payload():
-    result = _shim(["-m", qa_live_sources.PRECEDENTS, "--query", "gymnase"],
-                   qa_live_sources.PRECEDENTS)
+    result = _shim(["-m", qa_live_sources.PRECEDENTS],
+                   qa_live_sources.PRECEDENTS, '{"query": "gymnase"}')
 
     assert result.returncode == 0
     assert json.loads(result.stdout) == {"query": "gymnase", "matches": []}
@@ -91,8 +91,8 @@ def test_the_shim_answers_a_silenced_module_with_an_empty_payload():
 def test_the_shim_exits_zero_so_the_tool_reads_as_reachable():
     """An empty answer and an unreachable tool are the two things this keeps apart: a
     non-zero exit here would be measuring STU-1139's question instead of this one."""
-    result = _shim(["-m", qa_live_sources.PRECEDENTS, "--query", "x"],
-                   qa_live_sources.PRECEDENTS)
+    result = _shim(["-m", qa_live_sources.PRECEDENTS],
+                   qa_live_sources.PRECEDENTS, '{"query": "x"}')
 
     assert result.returncode == 0
     assert result.stderr == ""

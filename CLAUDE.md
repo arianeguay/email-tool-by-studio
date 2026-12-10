@@ -1603,7 +1603,8 @@ Consequences, each one tested:
   `email_classifier/anonymize.py` and then a reverse redaction pass (a capitalized word
   becomes `NAME_X` unless `anonymize.vouched()` vouches for it), with unindexed
   placeholders: a precedent is read, never restored. It grounds the wording, never a fact
-  (STU-872).
+  (STU-872). Only the 1500 characters a hit keeps reach the detector (STU-2233): redacting
+  whole bodies took 22 to 77 s a search, against Studio's 30 s tool timeout.
 - `email_classifier/linear_project.py`: the `linear_project-read_client` tool, the Linear
   project whose text carries the sender's address, with its open issues (STU-2185). Off
   until a policy sets `linear_team`, which refuses an anonymization scope beside it. The
