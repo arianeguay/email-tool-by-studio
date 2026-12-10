@@ -103,11 +103,10 @@ class ImapFetcher:
         `query` is matched as IMAP `TEXT`. UIDs grow with arrival, so each folder's
         highest `max_results` are the only ones fetched.
         """
-        criteria = [*(["SINCE", _imap_date(since)] if since else []),
-                    *(["TEXT", f'"{query}"'] if query else [])] or ["ALL"]
+        criteria = ["SINCE", _imap_date(since)] if since else ["ALL"]
         found: list[tuple] = []
         for folder in self._mailbox.incoming_folders():
-            uids = self._session.search(folder, *criteria)[-max_results:]
+            uids = self._session.search(folder, *criteria, text=query)[-max_results:]
             found.extend(
                 (raw.received, projected)
                 for raw in self._session.fetch(folder, uids)
@@ -191,7 +190,7 @@ class ImapFetcher:
         hits: list[tuple] = []
         sent_folder = self._mailbox.folder("Sent")
         for folder in [*self._mailbox.incoming_folders(), sent_folder]:
-            uids = self._session.search(folder, "TEXT", f'"{query}"')[-max_results:]
+            uids = self._session.search(folder, "ALL", text=query)[-max_results:]
             hits.extend(
                 (raw.received, projection.parse(raw.raw), folder == sent_folder)
                 for raw in self._session.fetch(folder, uids)

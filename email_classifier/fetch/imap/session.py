@@ -78,9 +78,19 @@ class ImapSession:
             _check(*self._conn.select(_quote(folder)))
             self._selected = folder
 
-    def search(self, folder: str, *criteria: str) -> list[str]:
+    def search(self, folder: str, *criteria: str, text: str = "") -> list[str]:
+        """UIDs matching `criteria`, and `text` as IMAP `TEXT` when there is one.
+
+        `text` travels as a UTF-8 literal: a quoted string is ASCII only, and would need
+        its quotes and line breaks escaped (STU-2233).
+        """
+        if text:
+            criteria = ("CHARSET", "UTF-8", *criteria, "TEXT")
         self._select(folder)
         for attempt in range(1, SEARCH_ATTEMPTS + 1):
+            if text:
+                # imaplib appends the literal to the next command, then clears it.
+                self._conn.literal = text.encode()
             typ, data = self._conn.uid("SEARCH", None, *criteria)
             limited = typ == "NO" and _SEARCH_LIMIT.search(data[0] or b"")
             if not limited or attempt == SEARCH_ATTEMPTS:
