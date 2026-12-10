@@ -2615,7 +2615,8 @@ Consequences, each one tested:
   the *production* reader still says this.
   The coverage call now lives in `email_classifier/coverage_read.py`, for the reason that
   took `email_classifier/qa_replay.py` out of the bake-off: two callers that read a verdict
-  two ways would measure two different things.
+  two ways would measure two different things. Both send every body and repeat as one
+  `draft-coverage-items` fan-out (STU-1286), `COVERAGE_CONCURRENCY` at a time (4 by default).
   That the guard can fail is measured, and the measurement corrected which edit the entry
   catches. The check the issue asked for (deleting from the prompt the bullet saying an
   "information is not published" addresses the request) leaves the control at `covered`

@@ -38,3 +38,8 @@ stages:
       draft_body: Static mock outreach draft (offline deterministic replay).
       sources_used: [task]
     tool_calls: []
+  draft-coverage:
+    output:
+      requests: []
+      verdict: covered
+    tool_calls: []

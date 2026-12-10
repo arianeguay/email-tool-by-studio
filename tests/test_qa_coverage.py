@@ -3,6 +3,7 @@
 import json
 
 import pytest
+import yaml
 
 from email_classifier import coverage_read, qa_coverage, qa_provider, qa_studio_version
 
@@ -389,12 +390,68 @@ def test_the_contract_asks_for_both_halves_the_reader_checks_against_each_other(
 def test_the_coverage_call_is_handed_the_message_and_the_body_and_nothing_else():
     """The fan-out item carries thread history, the memory index and earlier club mail;
     every one of them is material the reader could mistake for an answer this reply gave."""
-    source = (REPO_ROOT / "email_classifier" / "coverage_read.py").read_text(
-        encoding="utf-8")
-    body = source.split("def read(")[1]
-    assert '"body_text": group.body_text' in body
-    assert '"draft_body": group.final_body' in body
-    assert "group.item" not in body
+    group = qa_coverage.Group(
+        "t-1", {"body_text": "Quand ?", "thread_history": "avant"},
+        (qa_coverage.Pass("Jeudi.", "approved", "bravo", ()),))
+    assert coverage_read.item(group, "run-1") == {
+        "thread_id": "t-1", "body_text": "Quand ?", "draft_body": "Jeudi.",
+        "run_id": "run-1"}
+
+
+def _fan_out(monkeypatch, output):
+    """Stub the one `studio run`, and keep what it was handed."""
+    calls = []
+
+    def run_stage(pipeline, stage, item_path, *args, **kwargs):
+        calls.append((pipeline, stage, yaml.safe_load(item_path.read_text("utf-8"))))
+        return output
+
+    monkeypatch.setattr(coverage_read, "run_stage", run_stage)
+    return calls
+
+
+def _two_groups():
+    return [qa_coverage.Group(name, {"body_text": f"{name} ?"},
+                              (qa_coverage.Pass(f"{name}.", "approved", "", ()),))
+            for name in ("a", "b")]
+
+
+def test_every_body_and_repeat_goes_out_in_one_run(monkeypatch, tmp_path):
+    calls = _fan_out(monkeypatch, {})
+    coverage_read.read_all(_two_groups(), 2, "run-1", tmp_path)
+    [(pipeline, stage, sent)] = calls
+    fan_out = load_yaml(f"pipelines/{pipeline}.pipeline.yaml")["stages"][0]
+    assert fan_out["map"] == stage
+    assert fan_out["over"] == "input.reads"
+    assert fan_out["pipeline"] == coverage_read.PIPELINE
+    assert [i["thread_id"] for i in sent["reads"]] == ["a", "a", "b", "b"]
+
+
+def test_a_repeat_is_never_served_from_a_cache():
+    """Both repeats are the same item, so `resume:` would make them agree for free."""
+    assert "resume" not in load_yaml(
+        "pipelines/draft-coverage-items.pipeline.yaml")["stages"][0]
+
+
+def test_results_are_tied_to_their_body_and_repeat_by_index(monkeypatch, tmp_path):
+    """Out of order, with one read failed and one absent: neither shifts a neighbour."""
+    covered = {"requests": [], "verdict": "covered"}
+    missed = {"requests": [{"request": "quand", "addressed": False}],
+              "verdict": "incomplete"}
+    _fan_out(monkeypatch, {"results": [
+        {"index": 2, "status": "success", "output": missed},
+        {"index": 1, "status": "failed", "error": "contract"},
+        {"index": 0, "status": "success", "output": covered},
+    ]})
+    reads = coverage_read.read_all(_two_groups(), 2, "run-1", tmp_path)
+    assert [[(r.repeat, r.verdict) for r in group] for group in reads] == [
+        [(1, "covered"), (2, "error")], [(1, "incomplete"), (2, "error")]]
+
+
+def test_a_run_that_returned_nothing_is_every_read_an_error(monkeypatch, tmp_path):
+    _fan_out(monkeypatch, {})
+    reads = coverage_read.read_all(_two_groups(), 2, "run-1", tmp_path)
+    assert [[r.verdict for r in group] for group in reads] == [["error"] * 2] * 2
 
 
 def test_the_reader_runs_on_the_api_rather_than_the_cli_by_default():

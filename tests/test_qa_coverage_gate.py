@@ -442,7 +442,10 @@ def _drive(monkeypatch, tmp_path, *verdicts, corpus=None, record=None):
 
     script = importlib.import_module("scripts.qa_coverage_gate")
     reads = iter([_read(v) for v in verdicts] * 100)
-    monkeypatch.setattr(script.coverage_read, "read", lambda *a, **k: next(reads))
+    monkeypatch.setattr(
+        script.coverage_read, "read_all",
+        lambda groups, repeats, *a, **k: [tuple(next(reads) for _ in range(repeats))
+                                          for _ in groups])
     monkeypatch.setattr(script, "_RECORD", record or tmp_path / "record.json")
     argv = ["--repeats", "1", "-o", str(tmp_path / "out.json")]
     if corpus is not None:

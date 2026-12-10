@@ -1,0 +1,14 @@
+name: draft-coverage-items
+description: Fan out `draft-coverage` over shipped bodies x repeats, one child run per read.
+version: 1
+
+# No `resume:`, unlike `draft-items`: a repeat is the same item asked again, so a cache
+# keyed on the item would answer it with the first read and the repeats would agree by
+# construction (STU-1286). No `input:` template either: the item is what the reader sees,
+# and `coverage_read` ties a result back to its body and repeat by index.
+stages:
+  - map: coverage
+    over: input.reads
+    pipeline: draft-coverage
+    concurrency: ${COVERAGE_CONCURRENCY:-4}
+    on_item_failure: collect-all

@@ -28,7 +28,6 @@ import argparse
 import json
 import os
 import sys
-import tempfile
 import uuid
 from pathlib import Path
 
@@ -89,19 +88,8 @@ def main(argv: list[str] | None = None) -> int:
         file=sys.stderr,
     )
 
-    results = []
-    with tempfile.TemporaryDirectory() as tmp:
-        workdir = Path(tmp)
-        for group in shipped:
-            reads = []
-            for repeat in range(1, args.repeats + 1):
-                label = f"{group.thread_id[:12]}#{repeat}"
-                print(f"[qa-coverage] {label}", file=sys.stderr)
-                read = coverage_read.read(group, workdir, run_id, repeat, label,
-                                          REPO_ROOT, args.provider)
-                print(f"  {read.verdict}", file=sys.stderr)
-                reads.append(read)
-            results.append(qa_coverage.GroupResult(group, tuple(reads)))
+    reads = coverage_read.read_all(shipped, args.repeats, run_id, REPO_ROOT, args.provider)
+    results = [qa_coverage.GroupResult(group, r) for group, r in zip(shipped, reads)]
 
     print(qa_coverage.render(results, provider, studio_version))
 

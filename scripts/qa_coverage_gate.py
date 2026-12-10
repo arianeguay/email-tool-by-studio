@@ -45,7 +45,6 @@ read relative to it, `email_classifier` never is.
 import argparse
 import json
 import sys
-import tempfile
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -141,19 +140,9 @@ def main(argv: list[str] | None = None) -> int:
           f"| provider {provider or 'unresolved'} | studio "
           f"{studio_version or 'unresolved'} | run id {run_id}", file=sys.stderr)
 
-    outcomes = []
-    with tempfile.TemporaryDirectory() as tmp:
-        workdir = Path(tmp)
-        for n, case in enumerate(cases, 1):
-            print(f"[qa-coverage-gate] {n}/{len(cases)} {case.id}", file=sys.stderr)
-            reads = []
-            for repeat in range(1, args.repeats + 1):
-                label = f"{case.id}#{repeat}"
-                read = coverage_read.read(case.group, workdir, run_id, repeat, label,
-                                          deployment_root, args.provider)
-                print(f"  {read.verdict}", file=sys.stderr)
-                reads.append(read)
-            outcomes.append(qa_coverage_gate.Outcome(case, tuple(reads)))
+    reads = coverage_read.read_all([c.group for c in cases], args.repeats, run_id,
+                                   deployment_root, args.provider)
+    outcomes = [qa_coverage_gate.Outcome(case, r) for case, r in zip(cases, reads)]
 
     print(qa_coverage_gate.render(outcomes, provider, studio_version))
 
