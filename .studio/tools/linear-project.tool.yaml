@@ -14,13 +14,19 @@ commands:
         type: string
         required: true
         from_context: input.from_address
+      # A forged From beside a stranger's Reply-To must not draft the client's file to
+      # the stranger.
+      replies_elsewhere:
+        type: boolean
+        required: true
+        from_context: input.replies_elsewhere
     execute:
       # Same PYTHON as the Makefile's other tools (STU-856). Stdin in a quoted heredoc,
       # because a From header is the sender's own text (see org-memory.tool.yaml).
       type: shell
       command: |
         "${PYTHON:-.venv/bin/python}" -m email_classifier.linear_project << 'STUDIO_EOF'
-        {"sender": {{sender | json}}}
+        {"sender": {{sender | json}}, "replies_elsewhere": {{replies_elsewhere | json}}}
         STUDIO_EOF
       parse_output: json
 
@@ -30,7 +36,7 @@ prompt_snippet: |
   before answering anything about their project.
 
   A fact you take from a project is cited in sources_used by that project's `source`,
-  copied exactly (`linear:<project>`). `projects: []` means no file names this sender: it is not an
+  copied exactly (`linear:<project>`). `projects: []` means no file can be opened for this mail: it is not an
   answer, and the fact stays a placeholder.
 
   The file is the mailbox owner's private working notes. State only the fact the email

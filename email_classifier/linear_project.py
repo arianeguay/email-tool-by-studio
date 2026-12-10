@@ -5,7 +5,9 @@ team as `linear_team` in its policy. A project belongs to the sender when its na
 summary or description carries their address. Nothing is ever written to Linear.
 
 The address is the run's, never the agent's (`from_context` in the tool file): a mail
-that asks about another client cannot make the drafter read that client's project.
+that asks about another client cannot make the drafter read that client's project. A
+From is forgeable, so a mail whose reply goes to another address than its From gets none:
+the draft would carry one person's file to someone else.
 """
 
 import argparse
@@ -114,9 +116,11 @@ def main() -> None:
     parser.add_argument("--policy", default=str(deployment.ROOT / "rules/policy.yaml"))
     args = parser.parse_args()
 
-    sender = json.load(sys.stdin)["sender"]
+    mail = json.load(sys.stdin)
     team = load_policy(Path(args.policy)).linear_team
-    result = lookup(sender, team, client()) if team else {"projects": []}
+    result = {"projects": []}
+    if team and not mail["replies_elsewhere"]:
+        result = lookup(mail["sender"], team, client())
     json.dump(result, sys.stdout, ensure_ascii=False)
 
 

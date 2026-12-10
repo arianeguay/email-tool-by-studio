@@ -1605,7 +1605,10 @@ Consequences, each one tested:
   project whose text carries the sender's address, with its open issues (STU-2185). Off
   until a policy sets `linear_team`, which refuses an anonymization scope beside it. The
   sender comes from the run's context and never from the agent, so a mail cannot make the
-  drafter open another client's project.
+  drafter open another client's project. A From is forgeable, so a mail whose reply
+  leaves for another address (`EmailInput.replies_elsewhere`, Reply-To or an envelope
+  rewriter) gets no project. The item carries only that boolean: a Reply-To in `headers`
+  would reach stage 2 untokenized.
 - `email_classifier/orchestrate/conversation.py`: the thread reconciliation rule
   (STU-940) and the `collapse` that feeds it (STU-944), stated above; pure, no I/O.
 - `email_classifier/orchestrate/batch.py`: the logic shared by the script stages of

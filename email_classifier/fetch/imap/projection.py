@@ -18,7 +18,7 @@ from email.message import EmailMessage
 from email.utils import parseaddr
 
 from email_classifier import lang
-from email_classifier.fetch.headers import allowlisted
+from email_classifier.fetch.headers import allowlisted, replies_elsewhere
 
 _ID = re.compile(r"<([^<>]+)>")
 
@@ -67,15 +67,17 @@ def iso_date(received: datetime) -> str:
 
 def message_to_input(message: EmailMessage, received: datetime) -> dict:
     """`received` is the server's INTERNALDATE: delivery time, as Graph's receivedDateTime."""
+    from_address = parseaddr(str(message.get("From", "")))[1].lower()
     return {
         "message_id": message_id(message),
         "thread_id": thread_id(message),
-        "from_address": parseaddr(str(message.get("From", "")))[1].lower(),
+        "from_address": from_address,
         "subject": str(message.get("Subject", "")),
         "headers": allowlisted([{"name": k, "value": str(v)} for k, v in message.items()]),
         "body_snippet": message_body(message),
         "date": iso_date(received),
         "provider_category": None,
+        "replies_elsewhere": replies_elsewhere(str(message.get("Reply-To", "")), from_address),
     }
 
 

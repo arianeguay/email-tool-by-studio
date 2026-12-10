@@ -9,6 +9,8 @@ lookup (rule_engine.py) and providers return header names with arbitrary
 casing, so incoming names are canonicalized to these spellings.
 """
 
+from email.utils import getaddresses
+
 HEADER_ALLOWLIST = (
     "List-Unsubscribe",
     "List-Unsubscribe-Post",
@@ -28,3 +30,13 @@ def allowlisted(headers: list[dict]) -> dict[str, str]:
         if canonical is not None:
             result[canonical] = header["value"]
     return result
+
+
+def replies_elsewhere(reply_to: str, from_address: str) -> bool:
+    """Whether a reply leaves for anyone but `from_address` (STU-2185).
+
+    Only the answer is projected, never the Reply-To itself: `headers` reaches stage 2
+    untokenized. A Reply-To that does not parse counts as elsewhere.
+    """
+    return bool(reply_to.strip()) and any(
+        address.lower() != from_address for _, address in getaddresses([reply_to]))

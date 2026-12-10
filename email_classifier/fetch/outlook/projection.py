@@ -61,6 +61,11 @@ def message_to_input(raw: dict) -> dict:
         "provider_category": _CATEGORY_BY_INFERENCE.get(
             raw.get("inferenceClassification", "")
         ),
+        "replies_elsewhere": any(
+            (recipient.get("emailAddress", {}).get("address") or "").lower()
+            != _from_address(raw)
+            for recipient in raw.get("replyTo") or []
+        ),
     }
 
 

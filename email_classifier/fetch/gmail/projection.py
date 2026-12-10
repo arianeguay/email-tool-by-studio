@@ -14,7 +14,7 @@ from datetime import datetime, timezone
 from email.utils import parseaddr
 
 from email_classifier.core.types import EmailInput
-from email_classifier.fetch.headers import allowlisted
+from email_classifier.fetch.headers import allowlisted, replies_elsewhere
 
 # Gmail tab categories are surfaced as CATEGORY_* label ids. Note the
 # non-obvious one: CATEGORY_PERSONAL is the "Primary" tab.
@@ -60,15 +60,17 @@ def message_to_input(raw: dict) -> dict:
     """Project a Gmail `messages.get(format='metadata')` resource to EmailInput."""
     headers = raw.get("payload", {}).get("headers", [])
     by_name = {h["name"].lower(): h["value"] for h in headers}
+    from_address = _extract_from_address(by_name.get("from", ""))
     return {
         "message_id": raw["id"],
         "thread_id": raw["threadId"],
-        "from_address": _extract_from_address(by_name.get("from", "")),
+        "from_address": from_address,
         "subject": by_name.get("subject", ""),
         "headers": allowlisted(headers),
         "body_snippet": html.unescape(raw.get("snippet", "")),
         "date": _iso_date(raw["internalDate"]),
         "provider_category": _category_from_labels(raw.get("labelIds", [])),
+        "replies_elsewhere": replies_elsewhere(by_name.get("reply-to", ""), from_address),
     }
 
 
