@@ -486,6 +486,9 @@ failure.
 
 `.studio/pipelines/outreach-draft.pipeline.yaml` (STU-2121) is the one pipeline whose input is a task, not an email: the deployment's `outreach-drafter` agent composes the first message of a request someone owes a reply to, and `scripts/write_outreach.py` appends it to Drafts as a new message. The draft's Message-ID derives from the task key, so a rerun finds the draft it left instead of adding one. No reviewer stage: its owner reads every outreach draft before sending, and only IMAP drafts a new message today.
 
+A shell tool in `.studio/tools/` reads the agent's text as `{{x | json}}` on stdin, in a quoted heredoc, and starts Python with `exec`.
+Studio pastes arguments into `sh -c` unescaped, and its timeout signals only that shell, so a Python under it outlives the call (STU-2233).
+
 ### The unit of verdict is the conversation (STU-940)
 
 Classification is per message, the mailbox is per conversation. An Outlook category sits
