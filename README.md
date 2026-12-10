@@ -36,8 +36,9 @@ A deployment directory holds:
 
 - `rules/policy.yaml`: what may run unattended, the anonymization scope, `language`
   (a lang pack), `timezone`, `vouched_skill` (the skill whose published names are never
-  redacted), `envelope_rewriters` (modules that register a reply-target rewriter) and
-  `auto_unsubscribe` (one-click unsubscribe from unread bulk senders, IMAP only, off by
+  redacted), `envelope_rewriters` (modules that register a reply-target rewriter),
+  `linear_team` (the key of the Linear team holding one project per client, which the
+  drafter may read for the sender, off by default) and `auto_unsubscribe` (one-click unsubscribe from unread bulk senders, IMAP only, off by
   default).
 - `rules/taxonomy.yaml`, `rules/rules.yaml`, `rules/web_sources.yaml`, and optionally
   `rules/voice.yaml` (archive-measured voice baselines).

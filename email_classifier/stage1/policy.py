@@ -94,6 +94,9 @@ class Policy:
     sent_sources: list[str] = field(default_factory=list)
     # None keeps the `calendar` child of `mailbox-full` a no-op (STU-2089).
     calendar: CalendarPolicy | None = None
+    # The Linear team whose projects are this mailbox's client files (STU-2185). None
+    # leaves `linear_project-read_client` answering nothing.
+    linear_team: str | None = None
 
 
 def _start_date(value, path: Path) -> date | None:
@@ -216,6 +219,19 @@ def _calendar(value, timezone: str, path: Path) -> CalendarPolicy | None:
     )
 
 
+def _linear_team(value, scope, path: Path) -> str | None:
+    if value is None:
+        return None
+    if not isinstance(value, str) or not value:
+        raise ValueError(f"linear_team must name a team key (e.g. ABC) in {path}, got {value!r}")
+    if scope is not None:
+        raise ValueError(
+            f"linear_team and anonymization.scope cannot both be set in {path}: a project's "
+            "description would reach the LLM without being anonymized"
+        )
+    return value
+
+
 def load_policy(path: Path) -> Policy:
     data = yaml.safe_load(path.read_text(encoding="utf-8"))
     log_cfg = data.get("frontier_log", {})
@@ -275,6 +291,7 @@ def load_policy(path: Path) -> Policy:
         envelope_rewriters=_envelope_rewriters(data.get("envelope_rewriters"), path),
         sent_sources=sent_sources,
         calendar=_calendar(data.get("calendar"), timezone, path),
+        linear_team=_linear_team(data.get("linear_team"), scope, path),
     )
 
 
