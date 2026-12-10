@@ -61,16 +61,21 @@ def main() -> None:
     unreachable: dict[str, set[str]] = {args.baseline: set(), args.candidate: set()}
     with tempfile.TemporaryDirectory() as tmp:
         workdir = Path(tmp)
-        for n, draft in enumerate(drafts, 1):
-            print(f"[qa-bakeoff] {n}/{len(drafts)} {draft.key}", file=sys.stderr)
-            for model, verdicts in arms.items():
-                judgement = qa_replay.judge(
-                    draft.item, draft.draft, workdir, bakeoff_id, REPO_ROOT,
-                    model=model, label=model,
-                )
-                verdicts[draft.key] = judgement.verdict
-                unreachable[model].update(judgement.unreachable)
-                print(f"  {model}: {verdicts[draft.key]}", file=sys.stderr)
+
+        def replay(job):
+            draft, model = job
+            label = f"{draft.key} {model}"
+            judgement = qa_replay.judge(
+                draft.item, draft.draft, workdir, bakeoff_id, REPO_ROOT,
+                model=model, label=label,
+            )
+            print(f"  {label}: {judgement.verdict}", file=sys.stderr)
+            return judgement
+
+        jobs = [(draft, model) for draft in drafts for model in arms]
+        for (draft, model), judgement in zip(jobs, qa_replay.fan_out(replay, jobs)):
+            arms[model][draft.key] = judgement.verdict
+            unreachable[model].update(judgement.unreachable)
 
     by_arm = {model: tuple(sorted(tools)) for model, tools in unreachable.items()}
 

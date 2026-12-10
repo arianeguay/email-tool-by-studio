@@ -149,20 +149,19 @@ def main(argv: list[str] | None = None) -> int:
     print(f"[qa-gate] {len(cases)} case(s) | provider {provider or 'unresolved'} "
           f"| studio {studio_version or 'unresolved'} | run id {run_id}", file=sys.stderr)
 
-    outcomes = []
     with tempfile.TemporaryDirectory() as tmp:
         workdir = Path(tmp)
-        for n, case in enumerate(cases, 1):
-            print(f"[qa-gate] {n}/{len(cases)} {case.id}", file=sys.stderr)
+
+        def replay(case):
             judgement = qa_replay.judge(
                 case.item, case.draft, workdir, run_id, deployment_root, label=case.id
             )
-            print(f"  {judgement.verdict}", file=sys.stderr)
-            outcomes.append(
-                qa_gate.Outcome(
-                    case, judgement.verdict, judgement.unreachable, judgement.empty_store
-                )
+            print(f"  {case.id}: {judgement.verdict}", file=sys.stderr)
+            return qa_gate.Outcome(
+                case, judgement.verdict, judgement.unreachable, judgement.empty_store
             )
+
+        outcomes = qa_replay.fan_out(replay, cases)
 
     print(qa_gate.render(outcomes, provider, studio_version))
 
