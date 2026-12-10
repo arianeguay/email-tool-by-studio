@@ -2263,6 +2263,10 @@ Consequences, each one tested:
   `email_classifier/qa_replay.py` is the one statement of how `draft-qa-replay` is driven
   and where the verdict is read from, shared with `qa_bakeoff`: two callers reading a
   verdict two ways would measure two different things.
+  The gate, the bake-off and the erosion run their replays through `qa_replay.fan_out`,
+  `QA_CONCURRENCY` at a time (2 by default), one `studio run` each (STU-1285). Not a
+  `map:` stage: it drops a rejected child's output, which is the verdict, and its one
+  journal does not say which child made a tool call.
   **Who runs it, and when** (STU-1086): nobody by hand, and nothing on a schedule. The
   guard needs the deployment's host (an Opus call, and the reviewer's tools read the
   mailbox), so no push can run it. What a push can run is the question of whether it needs re-running,
