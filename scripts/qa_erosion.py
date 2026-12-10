@@ -79,22 +79,31 @@ def main(argv: list[str] | None = None) -> int:
         file=sys.stderr,
     )
 
-    results = []
     with tempfile.TemporaryDirectory() as tmp:
         workdir = Path(tmp)
-        for case in cases:
-            passes = []
-            for repeat in range(1, args.repeats + 1):
-                label = f"{case.id}#{repeat}"
-                print(f"[qa-erosion] {label}", file=sys.stderr)
-                judgement = qa_replay.judge_passes(
-                    case.item, case.draft, workdir, run_id, REPO_ROOT, label=label
-                )
-                print(f"  {' -> '.join(judgement.verdicts) or '(no verdict)'}",
-                      file=sys.stderr)
-                passes.append(qa_erosion.Pass(
-                    case.id, repeat, judgement.verdicts, judgement.unreachable))
-            results.append(qa_erosion.CaseResult(case.id, case.gate, tuple(passes)))
+
+        def replay(job):
+            case, repeat = job
+            label = f"{case.id}#{repeat}"
+            judgement = qa_replay.judge_passes(
+                case.item, case.draft, workdir, run_id, REPO_ROOT, label=label
+            )
+            print(f"  {label}: {' -> '.join(judgement.verdicts) or '(no verdict)'}",
+                  file=sys.stderr)
+            return qa_erosion.Pass(
+                case.id, repeat, judgement.verdicts, judgement.unreachable)
+
+        passes = qa_replay.fan_out(
+            replay,
+            [(case, repeat) for case in cases for repeat in range(1, args.repeats + 1)],
+        )
+    results = [
+        qa_erosion.CaseResult(
+            case.id, case.gate,
+            tuple(passes[n * args.repeats:(n + 1) * args.repeats]),
+        )
+        for n, case in enumerate(cases)
+    ]
 
     print(qa_erosion.render(results, max_iterations, provider, studio_version))
 

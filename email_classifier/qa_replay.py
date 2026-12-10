@@ -14,11 +14,15 @@ tools run, so this needs the credentials a drafting run needs.
 
 import json
 import os
+import random
 import subprocess
 import sys
+import tempfile
+import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable
+from typing import Callable, Iterable, TypeVar
 
 import yaml
 
@@ -30,6 +34,16 @@ STAGE = "draft-qa"
 MODEL_ENV = "DRAFT_QA_MODEL"
 DRAFT_ENV = "EMAIL_CLASSIFIER_QA_REPLAY_DRAFT"
 TIMEOUT = 600
+CONCURRENCY_ENV = "QA_CONCURRENCY"
+# The drafting fan-out's default: a replay starts the same reviewer and the same tools.
+DEFAULT_CONCURRENCY = 2
+# Studio opens its run store with no busy timeout, so two runs starting together in one
+# project can kill one of them before it calls anything.
+STORE_LOCKED = "Error: database is locked"
+LOCK_ATTEMPTS = 5
+
+_Job = TypeVar("_Job")
+_Result = TypeVar("_Result")
 
 # What a caller records when it could not read a verdict. Not a verdict the reviewer can
 # return, so it can never be mistaken for one: the bake-off counts it as a disagreement
@@ -282,6 +296,8 @@ def _replay(
     than set on this process: a caller that mutated `os.environ` around the call would be
     a second way of building a replay's environment, and only one of them would be here.
     """
+    # Its own directory: `fan_out` runs several replays over one `workdir`.
+    workdir = Path(tempfile.mkdtemp(dir=workdir))
     item_path = workdir / "item.yaml"
     draft_path = workdir / "draft.json"
     item_path.write_text(
@@ -294,15 +310,19 @@ def _replay(
     if model:
         env[MODEL_ENV] = model
     prefix = f"  {label}: " if label else "  "
-    try:
-        result = subprocess.run(
-            ["studio", "run", pipeline, "--input-file", str(item_path), "--json"],
-            cwd=cwd, capture_output=True, text=True, timeout=TIMEOUT, env=env,
-        )
-    except subprocess.TimeoutExpired:
-        print(f"{prefix}TIMEOUT after {TIMEOUT}s", file=sys.stderr)
-        return Judgement(())
-    verdicts = verdicts_of(result.stdout)
+    for _ in range(LOCK_ATTEMPTS):
+        try:
+            result = subprocess.run(
+                ["studio", "run", pipeline, "--input-file", str(item_path), "--json"],
+                cwd=cwd, capture_output=True, text=True, timeout=TIMEOUT, env=env,
+            )
+        except subprocess.TimeoutExpired:
+            print(f"{prefix}TIMEOUT after {TIMEOUT}s", file=sys.stderr)
+            return Judgement(())
+        verdicts = verdicts_of(result.stdout)
+        if verdicts or STORE_LOCKED not in result.stderr:
+            break
+        time.sleep(random.uniform(0, 1))
     if not verdicts:
         # stderr only: stdout is the run record, and it echoes the item back (STU-1010).
         print(f"{prefix}no verdict | rc={result.returncode}", file=sys.stderr)
@@ -342,3 +362,16 @@ def judge_passes(
     production pin does not name cannot answer it.
     """
     return _replay(item, draft, workdir, run_id, cwd, None, label, EROSION_PIPELINE)
+
+
+def fan_out(run: Callable[[_Job], _Result], jobs: Iterable[_Job]) -> list[_Result]:
+    """`run` over every job, `QA_CONCURRENCY` at a time, results in the jobs' order.
+
+    Threads over one `studio run` each, and not a `map:` stage (STU-1285): a map drops a
+    rejected child's output, which is the verdict asked for, and writes every child's tool
+    calls into one journal that does not say whose they are, so `health_in` could not
+    answer per replay.
+    """
+    workers = int(os.environ.get(CONCURRENCY_ENV) or DEFAULT_CONCURRENCY)
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        return list(pool.map(run, jobs))
