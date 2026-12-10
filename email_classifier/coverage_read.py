@@ -1,4 +1,4 @@
-"""Drive `draft-coverage` on one shipped body, and read the verdict back.
+"""Drive `draft-coverage` on shipped bodies, and read the verdicts back.
 
 Extracted from the measurement script (STU-1140) when a second caller appeared
 (STU-1151): `make qa-coverage` sweeps a finished run's journal, `make qa-coverage-gate`
@@ -15,6 +15,7 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 import yaml
@@ -23,8 +24,10 @@ from email_classifier import qa_coverage
 
 PIPELINE = "draft-coverage"
 STAGE = "draft-coverage"
+ITEMS_PIPELINE = "draft-coverage-items"
+ITEMS_STAGE = "coverage"
 MODEL_ENV = "COVERAGE_MODEL"
-TIMEOUT = 300
+TIMEOUT = 300  # per read
 
 # `--provider anthropic` by default, the way `draft_bakeoff.py` runs, and for the reason
 # the failure here made concrete: under `defaults.provider: claude-code` every read is a
@@ -53,41 +56,64 @@ def output_of(stdout: str, stage_name: str = STAGE) -> dict:
     return {}
 
 
-def read(group: qa_coverage.Group, workdir: Path, run_id: str, repeat: int, label: str,
-         cwd: Path, provider: str | None = DEFAULT_PROVIDER) -> qa_coverage.Read:
+def item(group: qa_coverage.Group, run_id: str) -> dict:
     """One coverage call: the sender's message and the shipped body, nothing else.
 
-    Deliberately not the fan-out item. That carries the thread history, the memory index
-    and the club's own earlier mail, and every one of them is material the reader could
-    mistake for an answer the reply gave.
+    Deliberately not the drafting fan-out's item. That carries the thread history, the
+    memory index and the club's own earlier mail, and every one of them is material the
+    reader could mistake for an answer the reply gave.
     """
-    item_path = workdir / "coverage.yaml"
-    item_path.write_text(
-        yaml.safe_dump(
-            {
-                "thread_id": group.thread_id,
-                "body_text": group.body_text,
-                "draft_body": group.final_body,
-                "run_id": run_id,
-            },
-            sort_keys=False, allow_unicode=True,
-        ),
-        encoding="utf-8",
-    )
-    output = run_stage(PIPELINE, STAGE, item_path, cwd, provider, label)
-    parsed = qa_coverage.read_of(output, repeat)
-    if parsed.verdict == qa_coverage.INCOHERENT:
-        # The reader answered and contradicted itself. Printed rather than only counted:
-        # what it actually said is the whole of what a human can act on, and the output
-        # holds only the sender's words and the reply, both already on this disk.
-        print(f"  {label}: incoherent | {json.dumps(output, ensure_ascii=False)}",
-              file=sys.stderr)
-    return parsed
+    return {
+        "thread_id": group.thread_id,
+        "body_text": group.body_text,
+        "draft_body": group.final_body,
+        "run_id": run_id,
+    }
+
+
+def read_all(groups: list[qa_coverage.Group], repeats: int, run_id: str, cwd: Path,
+             provider: str | None = DEFAULT_PROVIDER) -> list[tuple[qa_coverage.Read, ...]]:
+    """Every group read `repeats` times in one fan-out, as one tuple per group (STU-1286).
+
+    A read the fan-out did not return is an `error`, never a shorter tuple: a missing
+    read has to show in the denominator.
+    """
+    keys = [(group, repeat) for group in groups for repeat in range(1, repeats + 1)]
+    with tempfile.TemporaryDirectory() as workdir:
+        input_path = Path(workdir) / "coverage.yaml"
+        input_path.write_text(
+            yaml.safe_dump({"reads": [item(group, run_id) for group, _ in keys]},
+                           sort_keys=False, allow_unicode=True),
+            encoding="utf-8",
+        )
+        output = run_stage(ITEMS_PIPELINE, ITEMS_STAGE, input_path, cwd, provider,
+                           f"{len(keys)} read(s)", timeout=TIMEOUT * len(keys))
+    results = {r["index"]: r for r in output.get("results") or []}
+
+    reads = []
+    for index, (group, repeat) in enumerate(keys):
+        label = f"{group.thread_id}#{repeat}"
+        result = results.get(index, {})
+        answer = result.get("output")
+        if not isinstance(answer, dict):
+            print(f"  {label}: no output | {result.get('error', 'not run')}",
+                  file=sys.stderr)
+            answer = {}
+        parsed = qa_coverage.read_of(answer, repeat)
+        print(f"  {label}: {parsed.verdict}", file=sys.stderr)
+        if parsed.verdict == qa_coverage.INCOHERENT:
+            # The reader answered and contradicted itself. Printed rather than only
+            # counted: what it actually said is the whole of what a human can act on,
+            # and the output holds only the sender's words and the reply, both already
+            # on this disk.
+            print(f"  {label}: {json.dumps(answer, ensure_ascii=False)}", file=sys.stderr)
+        reads.append(parsed)
+    return [tuple(reads[n:n + repeats]) for n in range(0, len(reads), repeats)]
 
 
 def run_stage(pipeline: str, stage: str, item_path: Path, cwd: Path,
-              provider: str | None, label: str) -> dict:
-    """One `studio run` of a one-stage reader, and that stage's output or `{}`.
+              provider: str | None, label: str, timeout: int = TIMEOUT) -> dict:
+    """One `studio run` of a one-stage pipeline, and that stage's output or `{}`.
 
     Shared with `fact_read` (STU-1998): one way to call a reader, not two.
     """
@@ -96,11 +122,11 @@ def run_stage(pipeline: str, stage: str, item_path: Path, cwd: Path,
         command += ["--provider", provider]
     try:
         result = subprocess.run(
-            command, cwd=cwd, capture_output=True, text=True, timeout=TIMEOUT,
+            command, cwd=cwd, capture_output=True, text=True, timeout=timeout,
             env=dict(os.environ),
         )
     except subprocess.TimeoutExpired:
-        print(f"  {label}: TIMEOUT after {TIMEOUT}s", file=sys.stderr)
+        print(f"  {label}: TIMEOUT after {timeout}s", file=sys.stderr)
         return {}
     output = output_of(result.stdout, stage)
     if not output:
