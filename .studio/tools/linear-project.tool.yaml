@@ -1,0 +1,43 @@
+name: linear_project
+description: The sender's client file, read from the deployment's Linear team (STU-2185)
+version: 1
+
+commands:
+  - name: linear_project-read_client
+    description: >
+      Read the Linear project of the client who wrote this email: its description and
+      its open issues. Takes no argument, the sender is already known.
+    parameters:
+      # The sender as the run read it, never a value the agent chose: the mail in front
+      # of it must not be able to open another client's project.
+      sender:
+        type: string
+        required: true
+        from_context: input.from_address
+      # A forged From beside a stranger's Reply-To must not draft the client's file to
+      # the stranger.
+      replies_elsewhere:
+        type: boolean
+        required: true
+        from_context: input.replies_elsewhere
+    execute:
+      # Same PYTHON as the Makefile's other tools (STU-856). Stdin in a quoted heredoc,
+      # because a From header is the sender's own text (see org-memory.tool.yaml).
+      type: shell
+      command: |
+        "${PYTHON:-.venv/bin/python}" -m email_classifier.linear_project << 'STUDIO_EOF'
+        {"sender": {{sender | json}}, "replies_elsewhere": {{replies_elsewhere | json}}}
+        STUDIO_EOF
+      parse_output: json
+
+prompt_snippet: |
+  linear_project-read_client() reads the file kept on the client who wrote this email:
+  what was quoted, what was agreed, what was delivered, what is still open. Call it once
+  before answering anything about their project.
+
+  A fact you take from a project is cited in sources_used by that project's `source`,
+  copied exactly (`linear:<project>`). `projects: []` means no file can be opened for this mail: it is not an
+  answer, and the fact stays a placeholder.
+
+  The file is the mailbox owner's private working notes. State only the fact the email
+  asks about, and never quote or mention the file itself.

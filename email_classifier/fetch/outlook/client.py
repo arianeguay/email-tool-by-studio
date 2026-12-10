@@ -41,12 +41,12 @@ CONSENT_COMMAND = "make outlook-consent"
 GRAPH_BASE = "https://graph.microsoft.com/v1.0"
 
 # Fields requested from Graph. `$select` is the privacy allowlist at the request
-# boundary: no attachments, no recipients, and never `body` — a reply's `body`
+# boundary: no attachments, no recipients but `replyTo`, and never `body` — a reply's `body`
 # carries the whole quoted chain, so classifying on it reads the sender through
 # our own earlier answer (STU-935). `internetMessageHeaders` is only returned by
 # a single-message GET, which is why listing is ids-only.
 _SELECT = (
-    "id,conversationId,from,subject,receivedDateTime,uniqueBody,"
+    "id,conversationId,from,replyTo,subject,receivedDateTime,uniqueBody,"
     "inferenceClassification,internetMessageHeaders,parentFolderId,categories,isDraft"
 )
 

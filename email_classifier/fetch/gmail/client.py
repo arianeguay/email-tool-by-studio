@@ -28,7 +28,7 @@ SENT_SCOPES = ["https://www.googleapis.com/auth/gmail.readonly"]
 # Headers requested from the API. format='metadata' returns only these, so the
 # privacy allowlist is enforced at the request boundary. From/Subject are
 # consumed into their own fields by the projection, not kept in headers.
-_METADATA_HEADERS = ["From", "Subject", *headers.HEADER_ALLOWLIST]
+_METADATA_HEADERS = ["From", "Reply-To", "Subject", *headers.HEADER_ALLOWLIST]
 
 # Gmail caps a single messages.list page at 500.
 _PAGE_SIZE = 500

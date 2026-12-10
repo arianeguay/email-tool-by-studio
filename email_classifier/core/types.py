@@ -18,6 +18,8 @@ class EmailInput:
     # Provider's own coarse category, if any (Gmail tab, Outlook Focused/Other).
     # Low-weight, noisy hint only — never a structural classification feature.
     provider_category: str | None = None
+    # A reply to this mail goes to an address other than `from_address` (Reply-To).
+    replies_elsewhere: bool = False
 
 
 @dataclass

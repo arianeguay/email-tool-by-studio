@@ -25,6 +25,7 @@ _SCHEMA: dict = {
         "date": {"type": "string"},
         # Provider's native category hint, if any. Nullable, low-weight signal.
         "provider_category": {"type": ["string", "null"]},
+        "replies_elsewhere": {"type": "boolean"},
     },
     "additionalProperties": False,
 }
@@ -41,6 +42,7 @@ def validate(data: dict) -> EmailInput:
         body_snippet=data["body_snippet"],
         date=data["date"],
         provider_category=data.get("provider_category"),
+        replies_elsewhere=data.get("replies_elsewhere", False),
     )
 
 

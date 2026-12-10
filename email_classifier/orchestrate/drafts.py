@@ -254,6 +254,10 @@ def draft_item(
     form = envelope.resolve(item["body_text"])
     item["reply_to"] = form.reply_to if form else ""
     item["reply_name"] = form.name if form and form.name else ""
+    # Read before the addresses are tokenized: `linear_project-read_client` opens no
+    # client file for a draft that leaves for another address than the sender's.
+    item["replies_elsewhere"] = (
+        form.reply_to.lower() != email.from_address if form else email.replies_elsewhere)
     # The override is a sender, so it is tokenized exactly when senders are — the
     # `body_only` scope leaves `from_address` readable and this with it. The name
     # is not salutation-anchored, so `anonymize_fields` would pass over it; under
