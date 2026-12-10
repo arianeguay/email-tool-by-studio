@@ -36,6 +36,8 @@ BODY_LIMIT = 1500
 # reads as the placeholder it is.
 _INDEXED_TOKEN = re.compile(r"\b([A-Z]+)_\d+\b")
 
+_TRAILING_DIGITS = re.compile(r"(?<![\d\s().+-])[\d\s().+-]+\Z")
+
 # GLiNER catches the people; this pass catches what a person-detector is not asked
 # to find — an organisation, a venue, a platform the club has never mentioned. The
 # rule is inverted from the batch detector's: a capitalized word is redacted unless
@@ -63,10 +65,14 @@ def _head(body: str) -> str:
     Cut before the redaction and not only after: the detector takes about a second per
     600 characters on a CPU, and a 37,000-character body spent over half a minute on text
     the limit then threw away, past the tool's 30 s timeout (STU-2233).
+
+    Digits left at the cut go too: half of a spaced phone or card number matches no
+    pattern in `anonymize.py`.
     """
+    body = body.strip()
     if len(body) <= BODY_LIMIT:
         return body
-    return body[:BODY_LIMIT].rsplit(maxsplit=1)[0]
+    return _TRAILING_DIGITS.sub("", body[:BODY_LIMIT].rsplit(maxsplit=1)[0])
 
 
 def search(query: str, searcher, limit: int = MATCH_LIMIT) -> dict:

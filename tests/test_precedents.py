@@ -197,6 +197,21 @@ def test_a_long_body_is_cut_between_words():
     assert precedents._head(body) == "x" * (precedents.BODY_LIMIT - 5)
 
 
+@pytest.mark.parametrize("number", ["514 555 0199", "+1 (514) 555-0199", "4111 1111 1111 1111"])
+def test_a_spaced_number_across_the_cut_leaves_no_digits(number):
+    # The cut falls after each character of the number in turn.
+    for overlap in range(1, len(number) + 1):
+        lead = "x" * (precedents.BODY_LIMIT - overlap - 1)
+
+        assert precedents._head(f"{lead} {number} suite") == lead
+
+
+def test_a_body_that_opens_with_a_page_of_whitespace_keeps_its_text():
+    body = "\n" * precedents.BODY_LIMIT + "bonjour"
+
+    assert precedents._head(body) == "bonjour"
+
+
 def _studio(relative: str) -> dict:
     root = Path(__file__).resolve().parents[1] / ".studio"
     return yaml.safe_load((root / relative).read_text(encoding="utf-8"))
