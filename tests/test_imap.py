@@ -130,8 +130,12 @@ class FakeImap:
                     return False  # what Migadu answers (2026-11-03)
                 parsed = projection.parse(message["raw"])
                 return value in str(parsed.get(name, ""))
+            if key == "CHARSET":
+                criteria.pop(0)
+                return True
             if key == "TEXT":
-                return criteria.pop(0).strip('"').encode() in message["raw"]
+                return self.literal.decode() in projection.message_body(
+                    projection.parse(message["raw"]))
             if key == "SINCE":
                 criteria.pop(0)
                 return True
@@ -271,6 +275,72 @@ def test_precedent_search_covers_sent_but_never_trash(imap):
     assert [(h["direction"], h["body"]) for h in hits] == [
         ("sent", "Le cours est annulé"), ("received", "Le cours a lieu?"),
     ]
+
+
+class WireImap(imaplib.IMAP4):
+    """The real client, against a scripted server: what it puts on the wire is the subject."""
+
+    def __init__(self):
+        self.sent = []
+        self.replies = [b"* PREAUTH hi\r\n"]
+        super().__init__()
+
+    def open(self, *args, **kwargs):
+        pass
+
+    def readline(self):
+        return self.replies.pop(0)
+
+    def send(self, data):
+        self.sent.append(data)
+        line = data.split()
+        if len(line) > 1 and line[0].startswith(self.tagpre):
+            self.tag = line[0]
+        if data.endswith(b"}\r\n"):
+            self.replies.append(b"+ go\r\n")
+        elif data.endswith(b"\r\n"):
+            if b"CAPABILITY" in data:
+                self.replies.append(b"* CAPABILITY IMAP4rev1\r\n")
+            elif b"SELECT" not in data:
+                self.replies.append(b"* SEARCH 7\r\n")
+            self.replies.append(self.tag + b" OK done\r\n")
+
+
+@pytest.mark.parametrize("query", ["déménagement", 'le "plan"', "un\r\nA1 LOGOUT"])
+def test_a_text_search_sends_the_query_as_a_utf8_literal(query):
+    wire = WireImap()
+
+    assert ImapSession(wire).search("INBOX", "ALL", text=query) == ["7"]
+
+    literal = query.encode()
+    command = wire.sent[-3]
+    assert command.endswith(
+        b"UID SEARCH CHARSET UTF-8 ALL TEXT {%d}\r\n" % len(literal))
+    assert wire.sent[-2:] == [literal, b"\r\n"]
+
+
+def test_a_rate_limited_text_search_sends_its_query_again(monkeypatch):
+    monkeypatch.setattr("email_classifier.fetch.imap.session.time.sleep", lambda s: None)
+    sent = []
+
+    class Conn(RateLimitedImap):
+        def uid(self, command, *args):
+            sent.append(self.literal)
+            self.literal = None
+            return super().uid(command, *args) if len(sent) == 1 else ("OK", [b"3"])
+
+    assert _session(Conn(limited=1)).search("INBOX", "ALL", text="été") == ["3"]
+    assert sent == ["été".encode()] * 2
+
+
+def test_an_accented_query_finds_precedents_and_inputs(imap):
+    imap.add("INBOX", _mail("i1", body="Où est le déménagement?"))
+    imap.add("INBOX", _mail("i2", body="Autre chose"))
+    fetcher = ImapFetcher(_session(imap))
+
+    assert [h["body"] for h in fetcher.search_messages("déménagement", 5)] == [
+        "Où est le déménagement?"]
+    assert [m["message_id"] for m in fetcher.fetch_inputs("déménagement", 5)] == ["i1"]
 
 
 def test_label_ids_read_the_folder_on_the_label_axis(imap):

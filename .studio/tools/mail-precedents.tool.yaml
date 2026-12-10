@@ -17,10 +17,15 @@ commands:
           A word or short phrase the earlier mail would contain ("remboursement",
           "chaussures"). Search one idea at a time, not a whole sentence.
     execute:
-      # Same PYTHON as the Makefile's other tools (STU-856).
+      # Same PYTHON as the Makefile's other tools (STU-856). Stdin in a quoted heredoc
+      # because the query is the agent's own text (see org-memory.tool.yaml). `exec`,
+      # because Studio's timeout signals the shell: a Python left under it lives on and
+      # holds the detector the next search waits for (STU-2233).
       type: shell
       command: |
-        "${PYTHON:-.venv/bin/python}" -m email_classifier.precedents --query "{{query}}"
+        exec "${PYTHON:-.venv/bin/python}" -m email_classifier.precedents << 'STUDIO_EOF'
+        {"query": {{query | json}}}
+        STUDIO_EOF
       parse_output: json
 
 prompt_snippet: |
