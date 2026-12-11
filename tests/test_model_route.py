@@ -187,13 +187,21 @@ def test_a_provider_set_for_the_host_outranks_the_route(host, monkeypatch, tmp_p
     assert host.asked == []
 
 
-def test_the_fallback_scope_tokenizes_only_the_fallback(monkeypatch, tmp_path):
+def test_the_fallback_scope_tokenizes_all_but_a_local_run(monkeypatch, tmp_path):
     text = POLICY + "  fallback_scope: full\n"
-    assert _policy(tmp_path, text).anonymization_fields == []
-    monkeypatch.setenv(model_route.ROUTE_ENV, "local")
-    assert _policy(tmp_path, text).anonymization_fields == []
+    # Undecided is a command run outside the wrapper, on whatever provider it was given.
+    assert "body_snippet" in _policy(tmp_path, text).anonymization_fields
     monkeypatch.setenv(model_route.ROUTE_ENV, "fallback")
     assert "body_snippet" in _policy(tmp_path, text).anonymization_fields
+    monkeypatch.setenv(model_route.ROUTE_ENV, "local")
+    assert _policy(tmp_path, text).anonymization_fields == []
+
+
+def test_the_url_reads_the_environment_the_way_the_config_does(monkeypatch, tmp_path):
+    text = POLICY.replace("http://models.invalid:1", "${MODEL_HOST:-http://models.invalid:1}")
+    assert _policy(tmp_path, text).model_route.url == "http://models.invalid:1"
+    monkeypatch.setenv("MODEL_HOST", "http://elsewhere.invalid")
+    assert _policy(tmp_path, text).model_route.url == "http://elsewhere.invalid"
 
 
 @pytest.mark.parametrize("extra, message", [
@@ -205,6 +213,11 @@ def test_the_fallback_scope_tokenizes_only_the_fallback(monkeypatch, tmp_path):
 def test_a_route_that_cannot_hold_is_refused(tmp_path, extra, message):
     with pytest.raises(ValueError, match=message):
         _policy(tmp_path, POLICY + extra)
+
+
+def test_a_route_that_is_no_block_is_refused(tmp_path):
+    with pytest.raises(ValueError, match="model_route in"):
+        _policy(tmp_path, "deterministic_can_finalize: true\nmodel_route: yes please\n")
 
 
 def test_a_route_value_that_is_not_text_is_refused(tmp_path):

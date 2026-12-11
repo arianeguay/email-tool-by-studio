@@ -8,7 +8,8 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 import yaml
 
 from email_classifier.core.types import RuleMatch
-from email_classifier.model_route import FALLBACK, ROUTE_ENV, ModelRoute
+from email_classifier.model_route import LOCAL, ROUTE_ENV, ModelRoute
+from email_classifier.orchestrate.provenance import interpolate
 
 _DESTRUCTIVE_ACTIONS: frozenset[str] = frozenset({"mark_for_delete"})
 
@@ -240,8 +241,8 @@ def _model_route(value, path: Path) -> ModelRoute | None:
     if value is None:
         return None
     try:
-        route = ModelRoute(**value)
-    except TypeError as exc:
+        route = ModelRoute(**{**value, "url": interpolate(value.get("url"))})
+    except (AttributeError, TypeError) as exc:
         raise ValueError(f"model_route in {path}: {exc}") from exc
     for name in ("local", "fallback"):
         env = getattr(route, name)
@@ -270,7 +271,9 @@ def load_policy(path: Path) -> Policy:
             raise ValueError(f"anonymization.scope already covers the fallback in {path}: "
                              "drop model_route.fallback_scope")
         _linear_team(data.get("linear_team"), model_route.fallback_scope, path)
-        if os.environ.get(ROUTE_ENV) == FALLBACK:
+        # Anything but a decided local run: a command that asked no one may well be
+        # running on a provider named by hand.
+        if os.environ.get(ROUTE_ENV) != LOCAL:
             scope = model_route.fallback_scope
     start_date = _start_date(data.get("start_date"), path)
     timezone = _timezone(data.get("timezone"), path)

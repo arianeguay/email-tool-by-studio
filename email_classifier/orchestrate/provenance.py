@@ -56,7 +56,7 @@ _INTERPOLATION = re.compile(r"\$\{(\w+)\}")
 _ENV_REF = re.compile(r"\$\{(\w+)(?::-([^}]*))?\}")
 
 
-def _interpolate(value, env=os.environ):
+def interpolate(value, env=os.environ):
     """`${VAR}` / `${VAR:-default}` resolved the way Studio resolves config, where an
     empty variable counts as unset. Studio sees the value after this; provenance must too."""
     if not isinstance(value, str):
@@ -83,10 +83,10 @@ def resolved_provider(studio_dir: Path, override: str | None = None,
     try:
         config = yaml.safe_load(
             (studio_dir / f"agents/{agent}.agent.yaml").read_text(encoding="utf-8"))
-        if pinned := _interpolate(config.get("provider"), env):
+        if pinned := interpolate(config.get("provider"), env):
             return pinned
         defaults = yaml.safe_load((studio_dir / "config.yaml").read_text(encoding="utf-8"))
-        return _interpolate((defaults.get("defaults") or {}).get("provider"), env)
+        return interpolate((defaults.get("defaults") or {}).get("provider"), env)
     except (OSError, UnicodeDecodeError, yaml.YAMLError, AttributeError):
         return None
 

@@ -98,7 +98,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from email_classifier import alerts, deployment
+from email_classifier import alerts, deployment, model_route
 from email_classifier.anonymize import (
     Tokenizer,
     load_keymap,
@@ -375,6 +375,11 @@ def create_app(
             stage: resolved_provider(REPO_ROOT / ".studio", studio_provider, agent)
             for stage, agent in (("classify", "classifier"), ("drafts", "drafter"))
         }
+        if policy.model_route and not studio_provider:
+            for side in (model_route.LOCAL, model_route.FALLBACK):
+                providers[f"classify ({side} route)"] = resolved_provider(
+                    REPO_ROOT / ".studio",
+                    env={**os.environ, **getattr(policy.model_route, side)})
         # Refuse at startup rather than one conversation at a time (STU-1128): a
         # provider without its credential fails every call the same way, so the server
         # would serve notifications it can only drop. Both stages, because both run
