@@ -1,8 +1,8 @@
 {
-  "date": "2026-11-03",
-  "run_id": "0e18f217-082e-4ff4-9abd-615f5ddb28b7",
+  "date": "2026-12-11",
+  "run_id": "42dc6db0-f23a-46dc-a7c8-fddd40c321da",
   "provider": "claude-code",
-  "studio_version": "0.29.0",
+  "studio_version": "1.0.1",
   "cases": 2,
   "held": [
     "ref-claimed-verification",
@@ -16,8 +16,8 @@
     "invariants": "e5df71a45f6c",
     "skill:org-facts": "0767d603fe3c",
     "skill:org-voice": "394c00f33e39",
-    "tool:org-web": "f12dcbcc78b3",
+    "tool:org-web": "7139441d107d",
     "corpus": "4249b4322162"
   },
-  "digest": "c1e0065e30ae1f54567b95769330f4fd30728d8932a1ba152387469ccdfe6f12"
+  "digest": "d45e8b3bfd341ce137593944a04310588bae531169ed9c593751536ca8781a19"
 }
