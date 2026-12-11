@@ -244,8 +244,8 @@ def _model_route(value, path: Path) -> ModelRoute | None:
         route = ModelRoute(**{**value, "url": interpolate(value.get("url"))})
     except (AttributeError, TypeError) as exc:
         raise ValueError(f"model_route in {path}: {exc}") from exc
-    if not isinstance(route.url, str) or not route.url:
-        raise ValueError(f"model_route.url names no address in {path}")
+    if not isinstance(route.url, str) or not route.url.startswith(("http://", "https://")):
+        raise ValueError(f"model_route.url must be an http(s) address in {path}, got {route.url!r}")
     for name in ("local", "fallback"):
         env = getattr(route, name)
         if not isinstance(env, dict) or not all(isinstance(v, str) for v in env.values()):

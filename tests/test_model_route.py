@@ -215,7 +215,7 @@ def test_a_route_that_cannot_hold_is_refused(tmp_path, extra, message):
         _policy(tmp_path, POLICY + extra)
 
 
-@pytest.mark.parametrize("line", ["", "  url: ${MODEL_HOST}\n"])
+@pytest.mark.parametrize("line", ["", "  url: ${MODEL_HOST}\n", "  url: models.invalid\n"])
 def test_a_route_with_no_address_is_refused(monkeypatch, tmp_path, line):
     monkeypatch.delenv("MODEL_HOST", raising=False)
     with pytest.raises(ValueError, match="model_route.url"):
