@@ -391,7 +391,7 @@ def test_a_lost_gmail_grant_leaves_the_notification_queued(tmp_path, monkeypatch
 
 
 def _boot_with_provider(monkeypatch, tmp_path, provider, studio_version="0.17.0",
-                        api_key="test-key"):
+                        api_key="test-key", policy=served_policy):
     """Boot far enough to build the real classifier, without a Studio on the host."""
     import shutil
     import subprocess
@@ -425,7 +425,7 @@ def _boot_with_provider(monkeypatch, tmp_path, provider, studio_version="0.17.0"
         drafts=FakeDrafts(),
         verify_token=lambda token: None,
         rules_path=RULES_DIR / "rules.yaml",
-        policy_path=served_policy(tmp_path),
+        policy_path=policy(tmp_path),
         **webhook_paths(tmp_path),
     )
 
@@ -481,6 +481,38 @@ def test_a_provider_without_its_credential_refuses_at_startup(monkeypatch, tmp_p
     provider, since both stage-2 passes run under the one STUDIO_PROVIDER."""
     with pytest.raises(RuntimeError, match="classify: provider `anthropic`"):
         _boot_with_provider(monkeypatch, tmp_path, "anthropic", api_key=None)
+
+
+def _boot_on_a_route(monkeypatch, tmp_path, fallback):
+    root = tmp_path / "deployment"
+    (root / ".studio" / "agents").mkdir(parents=True)
+    (root / ".studio" / "config.yaml").write_text(
+        "providers: {anthropic: {apiKey: '${ANTHROPIC_API_KEY}'}}\n"
+        "defaults: {provider: claude-code}\n")
+    (root / ".studio" / "agents" / "classifier.agent.yaml").write_text(
+        "provider: ${CLASSIFY_PROVIDER:-}\n")
+    (root / ".studio" / "agents" / "drafter.agent.yaml").write_text("{}\n")
+    monkeypatch.setattr(webhook_server, "REPO_ROOT", root)
+
+    def policy(tmp_path):
+        path = served_policy(tmp_path)
+        route = {"url": "http://models.invalid:1", "model": "local-model",
+                 "local": {"CLASSIFY_PROVIDER": "claude-code"}, "fallback": fallback}
+        path.write_text(path.read_text(encoding="utf-8")
+                        + f"model_route: {json.dumps(route)}\n", encoding="utf-8")
+        return path
+
+    return _boot_with_provider(monkeypatch, tmp_path, None, api_key=None, policy=policy)
+
+
+def test_a_route_side_without_its_credential_refuses_at_startup(monkeypatch, tmp_path):
+    with pytest.raises(RuntimeError, match=r"classify \(fallback route\): provider `anthropic`"):
+        _boot_on_a_route(monkeypatch, tmp_path, {"CLASSIFY_PROVIDER": "anthropic"})
+
+
+def test_a_credential_only_the_route_supplies_boots(monkeypatch, tmp_path):
+    _boot_on_a_route(monkeypatch, tmp_path,
+                     {"CLASSIFY_PROVIDER": "anthropic", "ANTHROPIC_API_KEY": "test-key"})
 
 
 def test_the_provider_that_needs_no_credential_boots(monkeypatch, tmp_path):

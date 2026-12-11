@@ -1,3 +1,4 @@
+import os
 import re
 from dataclasses import dataclass, field
 from datetime import date, datetime
@@ -7,6 +8,8 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 import yaml
 
 from email_classifier.core.types import RuleMatch
+from email_classifier.model_route import LOCAL, ROUTE_ENV, ModelRoute
+from email_classifier.orchestrate.provenance import interpolate
 
 _DESTRUCTIVE_ACTIONS: frozenset[str] = frozenset({"mark_for_delete"})
 
@@ -97,6 +100,8 @@ class Policy:
     # The Linear team whose projects are this mailbox's client files (STU-2185). None
     # leaves `linear_project-read_client` answering nothing.
     linear_team: str | None = None
+    # None runs every agent where `.studio/` puts it (STU-2086).
+    model_route: ModelRoute | None = None
 
 
 def _start_date(value, path: Path) -> date | None:
@@ -232,6 +237,27 @@ def _linear_team(value, scope, path: Path) -> str | None:
     return value
 
 
+def _model_route(value, path: Path) -> ModelRoute | None:
+    if value is None:
+        return None
+    try:
+        route = ModelRoute(**{**value, "url": interpolate(value.get("url"))})
+    except (AttributeError, TypeError) as exc:
+        raise ValueError(f"model_route in {path}: {exc}") from exc
+    if not isinstance(route.url, str) or not route.url.startswith(("http://", "https://")):
+        raise ValueError(f"model_route.url must be an http(s) address in {path}, got {route.url!r}")
+    for name in ("local", "fallback"):
+        env = getattr(route, name)
+        if not isinstance(env, dict) or not all(isinstance(v, str) for v in env.values()):
+            raise ValueError(f"model_route.{name} must map variables to strings in {path}")
+    if route.fallback_scope is not None and route.fallback_scope not in ANONYMIZATION_SCOPES:
+        raise ValueError(
+            f"unknown model_route.fallback_scope {route.fallback_scope!r} in {path}: "
+            f"expected one of {sorted(ANONYMIZATION_SCOPES)}"
+        )
+    return route
+
+
 def load_policy(path: Path) -> Policy:
     data = yaml.safe_load(path.read_text(encoding="utf-8"))
     log_cfg = data.get("frontier_log", {})
@@ -241,6 +267,16 @@ def load_policy(path: Path) -> Policy:
             f"unknown anonymization.scope {scope!r} in {path}: "
             f"expected one of {sorted(ANONYMIZATION_SCOPES)}"
         )
+    model_route = _model_route(data.get("model_route"), path)
+    if model_route and model_route.fallback_scope:
+        if scope is not None:
+            raise ValueError(f"anonymization.scope already covers the fallback in {path}: "
+                             "drop model_route.fallback_scope")
+        _linear_team(data.get("linear_team"), model_route.fallback_scope, path)
+        # Anything but a decided local run: a command that asked no one may well be
+        # running on a provider named by hand.
+        if os.environ.get(ROUTE_ENV) != LOCAL:
+            scope = model_route.fallback_scope
     start_date = _start_date(data.get("start_date"), path)
     timezone = _timezone(data.get("timezone"), path)
     language = _language(data.get("language"), path)
@@ -292,6 +328,7 @@ def load_policy(path: Path) -> Policy:
         sent_sources=sent_sources,
         calendar=_calendar(data.get("calendar"), timezone, path),
         linear_team=_linear_team(data.get("linear_team"), scope, path),
+        model_route=model_route,
     )
 
 

@@ -16,6 +16,8 @@ from pathlib import Path
 
 import yaml
 
+from email_classifier.model_route import ROUTE_ENV
+
 
 # The input of a run whose mail never touched disk (webhook push). Naming it beats a
 # null, which an audit reads as "unrecorded" and then guesses at a dump (STU-859).
@@ -54,16 +56,16 @@ _INTERPOLATION = re.compile(r"\$\{(\w+)\}")
 _ENV_REF = re.compile(r"\$\{(\w+)(?::-([^}]*))?\}")
 
 
-def _interpolate(value):
+def interpolate(value, env=os.environ):
     """`${VAR}` / `${VAR:-default}` resolved the way Studio resolves config, where an
     empty variable counts as unset. Studio sees the value after this; provenance must too."""
     if not isinstance(value, str):
         return value
-    return _ENV_REF.sub(lambda m: os.environ.get(m.group(1)) or (m.group(2) or ""), value) or None
+    return _ENV_REF.sub(lambda m: env.get(m.group(1)) or (m.group(2) or ""), value) or None
 
 
 def resolved_provider(studio_dir: Path, override: str | None = None,
-                      agent: str = "classifier") -> str | None:
+                      agent: str = "classifier", env=os.environ) -> str | None:
     """Which provider an agent's calls actually ran on.
 
     Studio resolves it CLI flag > the agent's own `provider` > `defaults.provider`
@@ -81,15 +83,15 @@ def resolved_provider(studio_dir: Path, override: str | None = None,
     try:
         config = yaml.safe_load(
             (studio_dir / f"agents/{agent}.agent.yaml").read_text(encoding="utf-8"))
-        if pinned := _interpolate(config.get("provider")):
+        if pinned := interpolate(config.get("provider"), env):
             return pinned
         defaults = yaml.safe_load((studio_dir / "config.yaml").read_text(encoding="utf-8"))
-        return _interpolate((defaults.get("defaults") or {}).get("provider"))
+        return interpolate((defaults.get("defaults") or {}).get("provider"), env)
     except (OSError, UnicodeDecodeError, yaml.YAMLError, AttributeError):
         return None
 
 
-def unusable_provider(studio_dir: Path, provider: str | None) -> str | None:
+def unusable_provider(studio_dir: Path, provider: str | None, env=os.environ) -> str | None:
     """None when the run may proceed, else why `provider` cannot answer a call here.
 
     Studio builds a provider on first use, so a missing credential arrives as one dead
@@ -126,7 +128,7 @@ def unusable_provider(studio_dir: Path, provider: str | None) -> str | None:
     if not block:
         return None
     missing = sorted({name for name in _INTERPOLATION.findall(yaml.safe_dump(block))
-                      if not os.environ.get(name)})
+                      if not env.get(name)})
     if not missing:
         return None
     return (
@@ -220,4 +222,6 @@ def collect(
         "mailbox": mailbox,
         # Who launched the run (STU-2069): `schedule` files itself like a push run.
         "trigger": os.environ.get(TRIGGER_ENV) or None,
+        # Which side of the policy's `model_route` answered (STU-2086); null without one.
+        "model_route": os.environ.get(ROUTE_ENV) or None,
     }

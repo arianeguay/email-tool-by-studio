@@ -21,10 +21,11 @@ from typing import Protocol
 
 import yaml
 
-from email_classifier import alerts
+from email_classifier import alerts, model_route
 from email_classifier.anonymize import missing_detector
 from email_classifier.core.contract import Taxonomy, validate_classification
 from email_classifier.core.types import Classification, EmailInput
+from email_classifier.orchestrate.provenance import resolved_provider
 
 _PIPELINE = "classify"
 _STAGE_NAME = "classify"
@@ -389,6 +390,9 @@ class Stage2Result:
     # when the child left no record — it still cost something, but only the child knew
     # how much and it did not say, so the leg counts it as one unrecorded item.
     spend: dict | None = None
+    # The model route this call took and the provider it ran on, None without one (STU-2086).
+    route: str | None = None
+    provider: str | None = None
 
     @property
     def ok(self) -> bool:
@@ -502,6 +506,7 @@ class StudioCliClassifier:
         anonymize_fields: list[str] | None = None,
         model: str | None = None,
         alert_on_provider_failure: bool = True,
+        route: model_route.ModelRoute | None = None,
     ) -> None:
         # This deployment's own bucket shape (STU-1461), required and never defaulted:
         # the client re-validates the agent's output in-process, defence in depth
@@ -515,6 +520,8 @@ class StudioCliClassifier:
         # against each other (STU-1045). None leaves the agent's own `${CLASSIFY_MODEL}`
         # unset, so a run reads `defaults.model` — production never names a model here.
         self.model = model
+        # A provider set for the host outranks the route, as it outranks an agent's own.
+        self.route = None if provider else route
         # The alert says escalated mail is being left unclassified, which is true of a
         # run and false of a harness deliberately pointing an unvetted model at committed
         # fixtures (STU-1045). Nobody is paged for a model failing the test it is taking.
@@ -568,7 +575,12 @@ class StudioCliClassifier:
         return Stage2Result(error=PROVIDER_UNAVAILABLE, error_detail=notice, spend=spend)
 
     def classify(self, email: EmailInput, thread_history: str = "") -> Stage2Result:
-        result = self._classify(email, thread_history)
+        chosen = model_route.environment(self.route)
+        result = self._classify(email, thread_history, chosen)
+        if chosen:
+            result.route = chosen[model_route.ROUTE_ENV]
+            result.provider = resolved_provider(
+                (self.cwd or Path()) / ".studio", env={**os.environ, **chosen})
         if result.ok:
             self._failing_threads.clear()
             return result
@@ -586,7 +598,9 @@ class StudioCliClassifier:
             )
         return result
 
-    def _classify(self, email: EmailInput, thread_history: str) -> Stage2Result:
+    def _classify(
+        self, email: EmailInput, thread_history: str, chosen: dict[str, str]
+    ) -> Stage2Result:
         # Capture the temp-file name BEFORE writing, and clean up in a single outer
         # finally, so the file is always removed even if anything below raises. A
         # serialization failure is a correctness bug (EmailInput is fully typed), so we
@@ -611,7 +625,8 @@ class StudioCliClassifier:
 
             _log.debug("classify thread=%s cmd=%s", email.thread_id, " ".join(cmd))
             started = time.monotonic()
-            env = {**os.environ, _MODEL_ENV: self.model} if self.model else None
+            extra = {**chosen, **({_MODEL_ENV: self.model} if self.model else {})}
+            env = {**os.environ, **extra} if extra else None
             try:
                 result = subprocess.run(
                     cmd, cwd=self.cwd, capture_output=True, text=True, timeout=self.timeout,

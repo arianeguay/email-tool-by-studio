@@ -80,6 +80,7 @@ def test_collect_degrades_outside_git_and_without_rules(tmp_path, monkeypatch):
         "start_date": None,
         "mailbox": None,
         "trigger": None,
+        "model_route": None,
     }
 
 
@@ -200,6 +201,14 @@ def test_the_variable_being_set_is_the_whole_of_what_is_asked(monkeypatch, tmp_p
     studio = _config(tmp_path, "  anthropic:\n    apiKey: ${ANTHROPIC_API_KEY}\n")
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-test")
     assert unusable_provider(studio, "anthropic") is None
+
+
+def test_a_variable_the_route_supplies_counts_as_set(monkeypatch, tmp_path):
+    studio = _config(tmp_path, "  ollama:\n    baseUrl: ${OLLAMA_BASE_URL}\n")
+    monkeypatch.delenv("OLLAMA_BASE_URL", raising=False)
+    env = {"OLLAMA_BASE_URL": "http://models.invalid:1"}
+    assert unusable_provider(studio, "ollama") is not None
+    assert unusable_provider(studio, "ollama", env) is None
 
 
 def test_an_empty_value_counts_as_unset(monkeypatch, tmp_path):

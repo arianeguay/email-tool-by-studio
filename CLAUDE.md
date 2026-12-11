@@ -463,6 +463,27 @@ the input file's `provider` field come from the same variable, `provenance.provi
 records what resolved and not what the agent asked for: the two hand-made reports of that
 day announced `anthropic` while their children died on it.
 
+The policy's opt-in `model_route:` (STU-2086, `email_classifier/model_route.py`) picks
+between two sets of environment variables, the ones a deployment's agents and
+`config.yaml` interpolate: `local` while the model host answers a one-token completion,
+`fallback` when it does not.
+
+```yaml
+model_route:
+  url: http://model-host:11434
+  model: local-model
+  local: {CLASSIFY_PROVIDER: ollama, CLASSIFY_MODEL: local-model}
+  fallback: {CLASSIFY_PROVIDER: claude-code, CLASSIFY_MODEL: hosted-model}
+  fallback_scope: full   # optional, scheduled runs only
+```
+
+The webhook asks once per conversation, `run-batch` and `mailbox-full` once per run. A
+run's one decision travels in `EMAIL_CLASSIFIER_MODEL_ROUTE`, because it also decides
+`fallback_scope`, the scope mail is tokenized under unless the run is known to stay on the
+local host: a stage that asked again could answer differently and send cleartext out.
+`STUDIO_PROVIDER` and `PROVIDER=` outrank the route, as they outrank an agent's own
+provider. The report names the side that answered (`provenance.model_route`).
+
 The failure pointed in the direction that looks like success, and that is what the second
 fix targets: the run finished, its four stages green, and the failure was a verdict
 carrying `action: None` in an otherwise normal report. `provenance.unusable_provider`

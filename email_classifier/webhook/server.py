@@ -98,7 +98,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from email_classifier import alerts, deployment
+from email_classifier import alerts, deployment, model_route
 from email_classifier.anonymize import (
     Tokenizer,
     load_keymap,
@@ -346,6 +346,11 @@ def create_app(
     # every host that does not set the variable.
     studio_provider = os.environ.get(HOST_PROVIDER_ENV) or None
 
+    if policy.model_route and policy.model_route.fallback_scope:
+        # A push run loads its policy once, before any conversation picks a side.
+        raise RuntimeError("model_route.fallback_scope needs a scheduled run: the webhook "
+                           "would send the fallback's mail in cleartext")
+
     if stage2 is None:
         if shutil.which("studio") is None:
             raise RuntimeError("`studio` CLI not found on PATH. Install Studio first.")
@@ -370,12 +375,20 @@ def create_app(
             stage: resolved_provider(REPO_ROOT / ".studio", studio_provider, agent)
             for stage, agent in (("classify", "classifier"), ("drafts", "drafter"))
         }
+        route_env = {}
+        if policy.model_route and not studio_provider:
+            for side in (model_route.LOCAL, model_route.FALLBACK):
+                stage = f"classify ({side} route)"
+                route_env[stage] = {**os.environ, **getattr(policy.model_route, side)}
+                providers[stage] = resolved_provider(
+                    REPO_ROOT / ".studio", env=route_env[stage])
         # Refuse at startup rather than one conversation at a time (STU-1128): a
         # provider without its credential fails every call the same way, so the server
         # would serve notifications it can only drop. Both stages, because both run
         # under the one STUDIO_PROVIDER and each falls back to its own agent's pin.
         for stage, provider in providers.items():
-            unusable = unusable_provider(REPO_ROOT / ".studio", provider)
+            unusable = unusable_provider(
+                REPO_ROOT / ".studio", provider, route_env.get(stage, os.environ))
             if unusable:
                 raise RuntimeError(f"{stage}: {unusable}")
         inheriting = [stage for stage, provider in providers.items()
@@ -405,6 +418,7 @@ def create_app(
             taxonomy=taxonomy,
             provider=studio_provider,
             cwd=REPO_ROOT,
+            route=policy.model_route,
         )
 
     if drafts is None:
