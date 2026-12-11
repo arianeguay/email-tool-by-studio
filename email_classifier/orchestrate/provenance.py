@@ -91,7 +91,7 @@ def resolved_provider(studio_dir: Path, override: str | None = None,
         return None
 
 
-def unusable_provider(studio_dir: Path, provider: str | None) -> str | None:
+def unusable_provider(studio_dir: Path, provider: str | None, env=os.environ) -> str | None:
     """None when the run may proceed, else why `provider` cannot answer a call here.
 
     Studio builds a provider on first use, so a missing credential arrives as one dead
@@ -128,7 +128,7 @@ def unusable_provider(studio_dir: Path, provider: str | None) -> str | None:
     if not block:
         return None
     missing = sorted({name for name in _INTERPOLATION.findall(yaml.safe_dump(block))
-                      if not os.environ.get(name)})
+                      if not env.get(name)})
     if not missing:
         return None
     return (

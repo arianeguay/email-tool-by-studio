@@ -375,17 +375,20 @@ def create_app(
             stage: resolved_provider(REPO_ROOT / ".studio", studio_provider, agent)
             for stage, agent in (("classify", "classifier"), ("drafts", "drafter"))
         }
+        route_env = {}
         if policy.model_route and not studio_provider:
             for side in (model_route.LOCAL, model_route.FALLBACK):
-                providers[f"classify ({side} route)"] = resolved_provider(
-                    REPO_ROOT / ".studio",
-                    env={**os.environ, **getattr(policy.model_route, side)})
+                stage = f"classify ({side} route)"
+                route_env[stage] = {**os.environ, **getattr(policy.model_route, side)}
+                providers[stage] = resolved_provider(
+                    REPO_ROOT / ".studio", env=route_env[stage])
         # Refuse at startup rather than one conversation at a time (STU-1128): a
         # provider without its credential fails every call the same way, so the server
         # would serve notifications it can only drop. Both stages, because both run
         # under the one STUDIO_PROVIDER and each falls back to its own agent's pin.
         for stage, provider in providers.items():
-            unusable = unusable_provider(REPO_ROOT / ".studio", provider)
+            unusable = unusable_provider(
+                REPO_ROOT / ".studio", provider, route_env.get(stage, os.environ))
             if unusable:
                 raise RuntimeError(f"{stage}: {unusable}")
         inheriting = [stage for stage, provider in providers.items()
