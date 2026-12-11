@@ -215,6 +215,13 @@ def test_a_route_that_cannot_hold_is_refused(tmp_path, extra, message):
         _policy(tmp_path, POLICY + extra)
 
 
+@pytest.mark.parametrize("line", ["", "  url: ${MODEL_HOST}\n"])
+def test_a_route_with_no_address_is_refused(monkeypatch, tmp_path, line):
+    monkeypatch.delenv("MODEL_HOST", raising=False)
+    with pytest.raises(ValueError, match="model_route.url"):
+        _policy(tmp_path, POLICY.replace("  url: http://models.invalid:1\n", line))
+
+
 def test_a_route_that_is_no_block_is_refused(tmp_path):
     with pytest.raises(ValueError, match="model_route in"):
         _policy(tmp_path, "deterministic_can_finalize: true\nmodel_route: yes please\n")
