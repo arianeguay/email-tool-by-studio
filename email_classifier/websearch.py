@@ -231,12 +231,12 @@ def search(query: str, pages: list[str], fetcher=fetch, extractors: dict[str, st
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--query", required=True)
     parser.add_argument("--sources", default=str(REPO_ROOT / "rules/web_sources.yaml"))
     args = parser.parse_args()
 
     sources = Path(args.sources)
-    result = search(args.query, load_pages(sources), extractors=load_extractors(sources))
+    query = json.load(sys.stdin)["query"]
+    result = search(query, load_pages(sources), extractors=load_extractors(sources))
     json.dump(result, sys.stdout, ensure_ascii=False)
 
 

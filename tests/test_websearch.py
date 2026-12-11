@@ -1,5 +1,7 @@
 """The club-site search tool (STU-871). No network: the fetcher is injected."""
 
+import json
+import subprocess
 import urllib.error
 from pathlib import Path
 
@@ -154,6 +156,22 @@ def test_the_agent_chooses_the_words_and_not_the_destination():
     command = _studio("tools/org-web.tool.yaml")["commands"][0]
 
     assert set(command["parameters"]) == {"query"}
+
+
+def test_the_query_reaches_python_untouched_by_the_shell(tmp_path):
+    query = 'le "plan" $(touch pwned) `touch pwned`\nSTUDIO_EOF\ntouch pwned'
+    # `{{x | json}}` is JSON.stringify in Studio.
+    command = _studio("tools/org-web.tool.yaml")["commands"][0]["execute"]["command"].replace(
+        "{{query | json}}", json.dumps(query, ensure_ascii=False))
+    fake = tmp_path / "python"
+    fake.write_text("#!/bin/sh\ncat\n", encoding="utf-8")
+    fake.chmod(0o755)
+
+    ran = subprocess.run(["sh", "-c", command], cwd=tmp_path, capture_output=True, text=True,
+                         env={"PATH": "/usr/bin:/bin", "PYTHON": str(fake)})
+
+    assert json.loads(ran.stdout) == {"query": query}
+    assert not (tmp_path / "pwned").exists()
 
 
 def test_both_drafting_agents_can_read_the_site():

@@ -17,10 +17,13 @@ commands:
           accents optional, not a regex. Search one idea at a time
           ("calendrier", "chaussures"), not a whole sentence.
     execute:
-      # Same PYTHON as the Makefile's other tools (STU-856).
+      # Same PYTHON as the Makefile's other tools (STU-856). Stdin in a quoted heredoc
+      # and `exec`: see mail-precedents.tool.yaml (STU-2233).
       type: shell
       command: |
-        "${PYTHON:-.venv/bin/python}" -m email_classifier.websearch --query "{{query}}"
+        exec "${PYTHON:-.venv/bin/python}" -m email_classifier.websearch << 'STUDIO_EOF'
+        {"query": {{query | json}}}
+        STUDIO_EOF
       parse_output: json
 
 prompt_snippet: |

@@ -36,8 +36,7 @@ def main(argv: list[str]) -> int:
         if name.strip()
     }
     if len(argv) >= 2 and argv[0] == "-m" and argv[1] in silenced:
-        query = (argv[argv.index("--query") + 1] if "--query" in argv
-                 else json.load(sys.stdin)["query"])
+        query = json.load(sys.stdin)["query"]
         sources = deployment.ROOT / "rules" / "web_sources.yaml"
         json.dump(
             qa_live_sources.empty_answer(argv[1], query, sources),
