@@ -80,6 +80,7 @@ def test_collect_degrades_outside_git_and_without_rules(tmp_path, monkeypatch):
         "start_date": None,
         "mailbox": None,
         "trigger": None,
+        "model_route": None,
     }
 
 

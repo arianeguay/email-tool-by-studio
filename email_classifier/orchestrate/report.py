@@ -137,6 +137,7 @@ def _provenance_line(provenance: dict) -> str:
         # Which store the ids below resolve in (STU-1183). Two mailboxes have been
         # served, and a report from either read identically until this line.
         f"mailbox: {provenance.get('mailbox') or 'unnamed'}"
+        + (f" | model route: {route}" if (route := provenance.get("model_route")) else "")
     )
 
 

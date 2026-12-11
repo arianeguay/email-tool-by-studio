@@ -346,6 +346,11 @@ def create_app(
     # every host that does not set the variable.
     studio_provider = os.environ.get(HOST_PROVIDER_ENV) or None
 
+    if policy.model_route and policy.model_route.fallback_scope:
+        # A push run loads its policy once, before any conversation picks a side.
+        raise RuntimeError("model_route.fallback_scope needs a scheduled run: the webhook "
+                           "would send the fallback's mail in cleartext")
+
     if stage2 is None:
         if shutil.which("studio") is None:
             raise RuntimeError("`studio` CLI not found on PATH. Install Studio first.")
@@ -405,6 +410,7 @@ def create_app(
             taxonomy=taxonomy,
             provider=studio_provider,
             cwd=REPO_ROOT,
+            route=policy.model_route,
         )
 
     if drafts is None:

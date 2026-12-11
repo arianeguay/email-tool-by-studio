@@ -111,6 +111,9 @@ STUDIO_PYTHON_BIN := $(PYTHON)
 # webhook plays on the push path (STU-938), applied to targets that are not its
 # children (STU-1020).
 WITH_DETECTOR := $(PYTHON) scripts/with_detector.py
+# The policy's `model_route` (STU-2086). A provider named for the host or the command
+# outranks it. Not on `redraft`, whose two commands would each decide.
+WITH_ROUTE = $(if $(LIVE_PROVIDER),,$(PYTHON) scripts/with_model_route.py)
 # The suite's own venv, and the one `make test` runs (STU-1059). Deliberately not
 # `$(PYTHON)`: that one resolves to a checkout set up per the Setup section, so it
 # carries the `ner` extra and every module touching a name loads GLiNER — measured
@@ -188,14 +191,14 @@ studio-gate:
 run-batch: audit-gate studio-gate ## Same run, orchestrated by Studio — LLM fan-out over the grey zone (STU-843)
 	@mkdir -p $(dir $(BATCH_INPUT))
 	@printf 'corpus: %s\nprovider: %s\n' '$(DUMP)' '$(LIVE_PROVIDER)' > $(BATCH_INPUT)
-	$(WITH_DETECTOR) studio run classify-batch --input-file $(BATCH_INPUT) $(LIVE_PROVIDER_FLAG)
+	$(WITH_DETECTOR) $(WITH_ROUTE) studio run classify-batch --input-file $(BATCH_INPUT) $(LIVE_PROVIDER_FLAG)
 	@$(PYTHON) scripts/show_report.py
 
 mailbox-full: audit-gate studio-gate ## Fetch -> classify -> apply under one Studio run id (APPLY=true to mutate) (STU-846)
 	@mkdir -p $(dir $(MAILBOX_INPUT))
 	@printf 'query: "%s"\nmax_results: %s\nprovider: %s\napply: %s\n' \
 		'$(QUERY)' '$(MAX)' '$(LIVE_PROVIDER)' '$(APPLY)' > $(MAILBOX_INPUT)
-	$(WITH_DETECTOR) studio run mailbox-full --input-file $(MAILBOX_INPUT) $(LIVE_PROVIDER_FLAG)
+	$(WITH_DETECTOR) $(WITH_ROUTE) studio run mailbox-full --input-file $(MAILBOX_INPUT) $(LIVE_PROVIDER_FLAG)
 
 # What a scheduler runs for a mailbox with no push path (STU-2069). Filing first is what
 # lets the gate pass: the previous poll's report is filed as unreviewed, not waved through.

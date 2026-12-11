@@ -208,6 +208,11 @@ def run(
     # file would be a run-named corpus of mail that never touched disk (STU-859).
     if sent_log is not None and policy.anonymization_fields:
         record_sent(sent_log, sent)
+    routed = [r for r in results.values() if r.route]
+    if routed:
+        provenance = {**(provenance or {}),
+                      "provider": "+".join(sorted({r.provider or "unknown" for r in routed})),
+                      "model_route": "+".join(sorted({r.route for r in routed}))}
     return build_report(
         logger.run_id, verdicts, provenance, composition.measure(unique, verdicts),
         # One item per `studio run classify`, carrying the per-stage record the client

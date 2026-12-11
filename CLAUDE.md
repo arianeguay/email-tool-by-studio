@@ -452,6 +452,27 @@ variable to something other than `defaults.provider`. What is at stake is that t
 orchestrations can stand in for each other, and a rollback, a catch-up or a manual round
 over mail the push path missed are exactly what `mailbox-full` is for.
 
+The policy's opt-in `model_route:` (STU-2086, `email_classifier/model_route.py`) picks
+between two sets of environment variables, the ones a deployment's agents and
+`config.yaml` interpolate: `local` while the model host answers a one-token completion,
+`fallback` when it does not.
+
+```yaml
+model_route:
+  url: http://model-host:11434
+  model: local-model
+  local: {CLASSIFY_PROVIDER: ollama, CLASSIFY_MODEL: local-model}
+  fallback: {CLASSIFY_PROVIDER: claude-code, CLASSIFY_MODEL: hosted-model}
+  fallback_scope: full   # optional, scheduled runs only
+```
+
+The webhook asks once per conversation, `run-batch` and `mailbox-full` once per run. A
+run's one decision travels in `EMAIL_CLASSIFIER_MODEL_ROUTE`, because it also decides
+`fallback_scope`, the scope mail is tokenized under when it leaves the local host: a stage
+that asked again could answer differently and send cleartext out. `STUDIO_PROVIDER` and
+`PROVIDER=` outrank the route, as they outrank an agent's own provider. The report names
+the side that answered (`provenance.model_route`).
+
 So the Makefile sets `LIVE_PROVIDER = $(if $(PROVIDER),$(PROVIDER),$(STUDIO_PROVIDER))`,
 and every target that touches real mail passes that flag: `PROVIDER=` on the command line
 still wins for a deliberate A/B, otherwise the host decides. Two flags and not one,
